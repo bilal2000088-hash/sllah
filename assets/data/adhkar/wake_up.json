@@ -1,0 +1,12 @@
+{
+  "title_en": "Wake Up Adhkar",
+  "title_ar": "أذكار الاستيقاظ",
+  "adhkar": [
+    {
+      "id": "wake_1",
+      "arabic": "الْحَمْدُ لِلَّهِ الَّذِي أَحْيَانَا بَعْدَ مَا أَمَاتَنَا وَإِلَيْهِ النُّشُورُ",
+      "translation": "Praise be to Allah who gave us life after death and to Him is the resurrection",
+      "repeat_count": 1
+    }
+  ]
+}

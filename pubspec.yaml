@@ -1,0 +1,91 @@
+name: sllah
+description: "مُنادٍ - أوقات الصلاة، الأذان، الأذكار، القرآن واتجاه القبلة."
+publish_to: 'none'
+version: 1.0.0+7
+
+environment:
+  sdk: ^3.10.7
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+
+  # State management
+  flutter_riverpod: ^2.6.1
+  riverpod_annotation: ^2.6.1
+
+  # Clean Architecture / Core
+  equatable: ^2.0.5
+
+  # Prayer times & Qibla
+  adhan_dart: ^1.2.0
+  timezone: ^0.9.4
+
+  # Location
+  geolocator: ^13.0.2
+  geocoding: ^3.0.0
+
+  # Local storage
+  hive: ^2.2.3
+  hive_flutter: ^1.1.0
+  path_provider: ^2.1.5
+
+  # Notifications
+  flutter_local_notifications: ^18.0.1
+
+  # Maps
+  google_maps_flutter: ^2.10.0
+
+  # Sensors (Qibla compass)
+  flutter_compass: ^0.8.1
+  sensors_plus: ^6.0.2
+
+  # UI & UX
+  flutter_svg: ^2.0.10+1
+  cached_network_image: ^3.4.1
+  google_fonts: ^6.2.1
+  intl: ^0.20.2
+  hijri_date: ^1.0.1
+  flutter_localizations:
+    sdk: flutter
+
+  # Network
+  http: ^1.2.2
+
+  # Utils
+  uuid: ^4.5.1
+  shared_preferences: ^2.3.3
+  permission_handler: ^11.3.1
+  audioplayers: ^6.0.0
+  speech_to_text: ^7.0.0
+  volume_controller: ^3.4.2
+  share_plus: ^10.0.0
+  url_launcher: ^6.2.0
+  package_info_plus: ^8.0.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  # riverpod_generator & hive_generator when needed (may require SDK alignment)
+  # build_runner: ^2.4.14
+
+flutter:
+  uses-material-design: true
+  generate: true
+
+  # لتفعيل خط مصحف المدينة: أضف ملف KFGQPC-Uthmanic-Hafs.ttf في assets/fonts/ ثم أزل التعليق:
+  # fonts:
+  #   - family: Madani
+  #     fonts:
+  #       - asset: assets/fonts/KFGQPC-Uthmanic-Hafs.ttf
+
+  assets:
+    - assets/images/
+    - assets/icons/
+    - assets/sounds/
+    - assets/data/
+    - assets/data/adhkar/
+    - assets/data/quran/
+    - assets/data/quran/tajweed/

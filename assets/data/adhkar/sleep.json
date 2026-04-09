@@ -1,0 +1,18 @@
+{
+  "title_en": "Sleep Adhkar",
+  "title_ar": "أذكار النوم",
+  "adhkar": [
+    {
+      "id": "sleep_1",
+      "arabic": "بِاسْمِكَ اللَّهُمَّ أَمُوتُ وَأَحْيَا",
+      "translation": "In Your name, O Allah, I die and I live",
+      "repeat_count": 1
+    },
+    {
+      "id": "sleep_2",
+      "arabic": "اللَّهُمَّ قِنِي عَذَابَكَ يَوْمَ تَبْعَثُ عِبَادَكَ",
+      "translation": "O Allah, protect me from Your punishment on the day You resurrect Your servants",
+      "repeat_count": 1
+    }
+  ]
+}

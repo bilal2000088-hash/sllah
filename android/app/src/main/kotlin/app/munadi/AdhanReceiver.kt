@@ -1,0 +1,160 @@
+package app.munadi
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.util.Log
+import java.text.SimpleDateFormat
+import java.util.Locale
+import androidx.core.content.ContextCompat
+
+/**
+ * يستقبل منبه الأذان من AlarmManager ويعرض الإشعار حتى مع إغلاق التطبيق.
+ * يعرض الصلاة القادمة والوقت المتبقي لها عند ظهور الإشعار.
+ */
+class AdhanReceiver : BroadcastReceiver() {
+
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != ACTION_ADHAN_ALARM) return
+
+        // علشان يكون تحديث الموقع وإعادة جدولة الأذان تلقائيًا عند فتح التطبيق بعد ظهور الأذان،
+        // نضع علمًا في SharedPreferences.
+        try {
+            val prefs = context.applicationContext.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+            prefs.edit().putBoolean("pending_location_update", true).apply()
+        } catch (_: Exception) { }
+
+        val id = intent.getIntExtra(EXTRA_ID, 0)
+        val title = intent.getStringExtra(EXTRA_TITLE) ?: "أذان"
+        var body = intent.getStringExtra(EXTRA_BODY) ?: "حان وقت الصلاة"
+        val channelId = intent.getStringExtra(EXTRA_CHANNEL_ID) ?: MainActivity.DEFAULT_CHANNEL_ID
+        val locationName = intent.getStringExtra(EXTRA_LOCATION_NAME)
+        val nextPrayerEpochMs = intent.getLongExtra(EXTRA_NEXT_PRAYER_EPOCH_MS, 0L)
+        val nextPrayerLine = intent.getStringExtra(EXTRA_NEXT_PRAYER_LINE)
+        val nextPrayerNameAr = intent.getStringExtra(EXTRA_NEXT_PRAYER_NAME_AR)
+        val nextPrayerTime = intent.getStringExtra(EXTRA_NEXT_PRAYER_TIME)
+
+        if (nextPrayerEpochMs > 0L) {
+            val remaining = formatRemainingAr(nextPrayerEpochMs - System.currentTimeMillis())
+            body = when {
+                !nextPrayerLine.isNullOrBlank() ->
+                    "الصلاة القادمة: $nextPrayerLine\nالوقت المتبقي: $remaining"
+                nextPrayerNameAr != null -> {
+                    val timeStr = formatNextPrayerTime(context, nextPrayerEpochMs)
+                    "الصلاة القادمة: $nextPrayerNameAr $timeStr\nالوقت المتبقي: $remaining"
+                }
+                else -> body
+            }
+        }
+
+        if (!locationName.isNullOrBlank()) {
+            body += "\nالموقع: $locationName"
+        }
+
+        val appContext = context.applicationContext
+        val canNotify = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(appContext, android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+        if (!canNotify) {
+            Log.w(TAG, "AdhanReceiver: POST_NOTIFICATIONS not granted, notification not shown")
+            return
+        }
+        try {
+            cancelBackupAlarm(appContext, id)
+            // تحديث إشعار "الصلاة التالية" فور وصول منبه الأذان
+            // حتى لو تعذّر تشغيل صوت الأذان أو لم يكتمل تشغيله.
+            MainActivity.updateNextPrayerOngoingAfterAdhan(appContext, id)
+            val serviceIntent = Intent(appContext, AdhanPlaybackService::class.java).apply {
+                action = ACTION_ADHAN_ALARM
+                putExtra(EXTRA_ID, id)
+                putExtra(EXTRA_TITLE, title)
+                putExtra(EXTRA_BODY, body)
+                putExtra(EXTRA_CHANNEL_ID, channelId)
+                putExtra(EXTRA_NEXT_PRAYER_EPOCH_MS, nextPrayerEpochMs)
+                nextPrayerLine?.let { putExtra(EXTRA_NEXT_PRAYER_LINE, it) }
+                nextPrayerNameAr?.let { putExtra(EXTRA_NEXT_PRAYER_NAME_AR, it) }
+                nextPrayerTime?.let { putExtra(EXTRA_NEXT_PRAYER_TIME, it) }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                appContext.startForegroundService(serviceIntent)
+            } else {
+                appContext.startService(serviceIntent)
+            }
+            Log.d(TAG, "AdhanPlaybackService started: id=$id title=$title")
+        } catch (e: SecurityException) {
+            Log.e(TAG, "AdhanReceiver: failed to start adhan service", e)
+        }
+    }
+
+    /** إلغاء المنبه الاحتياطي لهذه الصلاة حتى لا يظهر إشعار مكرر بعد دقيقة */
+    private fun cancelBackupAlarm(context: Context, id: Int) {
+        try {
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val intent = Intent(context, AdhanReceiver::class.java).apply {
+                setPackage(context.packageName)
+                action = ACTION_ADHAN_ALARM
+            }
+            val pending = PendingIntent.getBroadcast(
+                context,
+                REQUEST_CODE_BASE + id + REQUEST_CODE_BACKUP_OFFSET,
+                intent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE
+            )
+            pending?.let { alarmManager.cancel(it) }
+        } catch (_: Exception) { }
+    }
+
+    /** تنسيق وقت الصلاة القادمة حسب الإعداد (12 أو 24 ساعة) المحفوظ من Flutter. */
+    private fun formatNextPrayerTime(context: Context, epochMs: Long): String {
+        val prefs = context.getSharedPreferences(AdhanRescheduleWorker.PREFS_NAME, Context.MODE_PRIVATE)
+        val use24 = prefs.getBoolean(AdhanRescheduleWorker.KEY_TIME_FORMAT_24, false)
+        val date = java.util.Date(epochMs)
+        val pattern = if (use24) "HH:mm" else "h:mm a"
+        val locale = if (use24) Locale.getDefault() else Locale("ar")
+        return SimpleDateFormat(pattern, locale).format(date)
+    }
+
+    private fun formatRemainingAr(remainingMs: Long): String {
+        if (remainingMs <= 0) return "حان وقت الصلاة"
+        val totalMinutes = (remainingMs / (1000 * 60)).toInt()
+        val minutes = totalMinutes % 60
+        val hours = totalMinutes / 60
+        return when {
+            hours == 0 && minutes < 1 -> "حان وقت الصلاة"
+            hours == 0 && minutes == 1 -> "يتبقى دقيقة واحدة"
+            hours == 0 && minutes == 2 -> "يتبقى دقيقتان"
+            hours == 0 && minutes <= 10 -> "يتبقى $minutes دقائق"
+            hours == 0 -> "يتبقى $minutes دقيقة"
+            hours == 1 && minutes == 0 -> "يتبقى ساعة واحدة"
+            hours == 1 && minutes > 0 -> "يتبقى ساعة و $minutes دقيقة"
+            hours == 2 && minutes == 0 -> "يتبقى ساعتان"
+            hours == 2 && minutes > 0 -> "يتبقى ساعتان و $minutes دقيقة"
+            hours <= 10 && minutes == 0 -> "يتبقى $hours ساعات"
+            hours <= 10 && minutes > 0 -> "يتبقى $hours ساعات و $minutes دقيقة"
+            else -> "يتبقى $hours ساعة و $minutes دقيقة"
+        }
+    }
+
+    companion object {
+        private const val TAG = "AdhanReceiver"
+        const val ACTION_ADHAN_ALARM = "app.munadi.ADHAN_ALARM"
+        const val EXTRA_ID = "adhan_id"
+        const val EXTRA_TITLE = "adhan_title"
+        const val EXTRA_BODY = "adhan_body"
+        const val EXTRA_CHANNEL_ID = "adhan_channel_id"
+        const val EXTRA_LOCATION_NAME = "location_name"
+        const val EXTRA_NEXT_PRAYER_EPOCH_MS = "next_prayer_epoch_ms"
+        const val EXTRA_NEXT_PRAYER_LINE = "next_prayer_line"
+        const val EXTRA_NEXT_PRAYER_NAME_AR = "next_prayer_name_ar"
+        const val EXTRA_NEXT_PRAYER_TIME = "next_prayer_time"
+        const val REQUEST_CODE_BASE = 1000
+        /** مكمّل رقم الطلب للمنبه الاحتياطي (بعد دقيقة واحدة) لزيادة الموثوقية */
+        const val REQUEST_CODE_BACKUP_OFFSET = 50
+    }
+}

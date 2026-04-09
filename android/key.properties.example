@@ -1,0 +1,12 @@
+# نسخ هذا الملف إلى key.properties وملء القيم الحقيقية.
+# لا ترفع key.properties أو ملف الـ keystore إلى Git.
+#
+# إنشاء مفتاح التوقيع:
+#   keytool -genkey -v -keystore upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload
+#
+# ثم ضع مسار الملف بالنسبة لمجلد android (مثلاً: upload-keystore.jks إذا كان داخل android)
+
+storePassword=كلمة_مرور_المتجر
+keyPassword=كلمة_مرور_المفتاح
+keyAlias=upload
+storeFile=upload-keystore.jks

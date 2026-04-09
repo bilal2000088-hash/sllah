@@ -1,0 +1,24 @@
+{
+  "title_en": "Evening Adhkar",
+  "title_ar": "أذكار المساء",
+  "adhkar": [
+    {
+      "id": "evening_1",
+      "arabic": "سُبْحَانَ اللَّهِ",
+      "translation": "Glory be to Allah",
+      "repeat_count": 33
+    },
+    {
+      "id": "evening_2",
+      "arabic": "الْحَمْدُ لِلَّهِ",
+      "translation": "Praise be to Allah",
+      "repeat_count": 33
+    },
+    {
+      "id": "evening_3",
+      "arabic": "اللَّهُ أَكْبَرُ",
+      "translation": "Allah is the Greatest",
+      "repeat_count": 34
+    }
+  ]
+}

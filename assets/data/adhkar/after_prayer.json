@@ -1,0 +1,18 @@
+{
+  "title_en": "After Prayer Adhkar",
+  "title_ar": "أذكار بعد الصلاة",
+  "adhkar": [
+    {
+      "id": "after_1",
+      "arabic": "أَسْتَغْفِرُ اللَّه",
+      "translation": "I seek forgiveness from Allah",
+      "repeat_count": 3
+    },
+    {
+      "id": "after_2",
+      "arabic": "سُبْحَانَ اللَّهِ وَالْحَمْدُ لِلَّهِ وَاللَّهُ أَكْبَرُ",
+      "translation": "Glory be to Allah, Praise be to Allah, Allah is the Greatest",
+      "repeat_count": 33
+    }
+  ]
+}
