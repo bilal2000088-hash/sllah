@@ -1,6 +1,5 @@
 import 'package:adhan_dart/adhan_dart.dart' hide Prayer;
-import 'package:timezone/timezone.dart' as tz;
-import 'package:timezone/data/latest_all.dart' as tz_data;
+import 'package:adhan_dart/adhan_dart.dart' as adhan show Prayer;
 import '../../../../core/constants/app_constants.dart';
 import '../../../settings/data/app_settings_repository.dart';
 import '../../domain/entities/prayer.dart' as domain;
@@ -8,72 +7,158 @@ import '../../domain/entities/prayer_time.dart';
 import '../../domain/repositories/prayer_times_repository.dart';
 import '../datasources/prayer_times_local_datasource.dart';
 
-/// حساب أوقات الصلاة باستخدام adhan_dart.
-/// يستخدم الطريقة المختارة في الإعدادات (رابطة العالم الإسلامي، هيئة مصر، إلخ).
+/// حساب أوقات الصلاة محلياً (بدون إنترنت) باستخدام adhan_dart.
+///
+/// - الأوقات تُحسب لتاريخ اليوم المحلي وتُحوَّل من UTC إلى توقيت الجهاز
+///   (فتطابق `DateTime.now()` دائماً ويتم احترام التوقيت الصيفي تلقائياً).
+/// - الطريقة «تلقائي» تختار الجهة الرسمية حسب الدولة (أم القرى، الأوقاف الأردنية، المصرية...).
+/// - الأوقات مقرّبة لأقرب دقيقة كما في التقاويم الرسمية.
 class PrayerTimesRepositoryImpl implements PrayerTimesRepository {
   PrayerTimesRepositoryImpl(this._local, this._settings);
 
   final PrayerTimesLocalDatasource _local;
   final AppSettingsRepository _settings;
 
-  static bool _tzInitialized = false;
-
-  static void _ensureTimezoneInitialized() {
-    if (!_tzInitialized) {
-      tz_data.initializeTimeZones();
-      _tzInitialized = true;
+  /// اختيار طريقة الحساب الرسمية من رمز الدولة، ثم من المنطقة الزمنية كاحتياط.
+  static String resolveAutoCalculationMethodId(LocationParams? location) {
+    final cc = location?.countryCode?.toUpperCase();
+    if (cc != null) {
+      switch (cc) {
+        case 'SA':
+        case 'YE':
+        case 'BH':
+          return 'ummAlQura';
+        case 'JO':
+        case 'PS':
+          return 'jordanAwqaf';
+        case 'EG':
+        case 'SD':
+        case 'LY':
+        case 'SY':
+        case 'LB':
+        case 'IQ':
+          return 'egyptian';
+        case 'KW':
+          return 'kuwait';
+        case 'QA':
+          return 'qatar';
+        case 'AE':
+          return 'dubai';
+        case 'OM':
+          return 'oman';
+        case 'TR':
+          return 'turkiye';
+        case 'MA':
+          return 'morocco';
+        case 'DZ':
+          return 'algeria';
+        case 'TN':
+          return 'tunisia';
+        case 'PK':
+        case 'IN':
+        case 'BD':
+        case 'AF':
+          return 'karachi';
+        case 'IR':
+          return 'tehran';
+        case 'SG':
+        case 'MY':
+        case 'BN':
+        case 'ID':
+          return 'singapore';
+        case 'US':
+        case 'CA':
+          return 'northAmerica';
+        case 'GB':
+        case 'IE':
+          return 'moonsightingCommittee';
+        default:
+          return 'muslimWorldLeague';
+      }
     }
-  }
 
-  static String _resolveAutoCalculationMethodId(LocationParams? location) {
-    // نستخدم المنطقة الزمنية كمدخل تقريبي لاختيار طريقة الحساب المناسبة.
-    // يمكن لاحقاً تحسينها بربط مباشر برمز الدولة إذا توفّر.
-    final tzId = location?.timeZoneId;
-    if (tzId == null) return 'muslimWorldLeague';
-
-    switch (tzId) {
+    switch (location?.timeZoneId) {
       case 'Asia/Riyadh':
       case 'Asia/Aden':
+      case 'Asia/Bahrain':
         return 'ummAlQura';
-      case 'Africa/Cairo':
-        return 'egyptian';
       case 'Asia/Amman':
-        return 'jordan';
-      case 'Europe/Istanbul':
-        return 'turkiye';
-      case 'Africa/Casablanca':
-        return 'morocco';
-      case 'Asia/Karachi':
-        return 'karachi';
+      case 'Asia/Hebron':
+      case 'Asia/Gaza':
+        return 'jordanAwqaf';
+      case 'Africa/Cairo':
+      case 'Africa/Khartoum':
+      case 'Asia/Damascus':
+      case 'Asia/Beirut':
+      case 'Asia/Baghdad':
+        return 'egyptian';
       case 'Asia/Kuwait':
         return 'kuwait';
       case 'Asia/Qatar':
         return 'qatar';
       case 'Asia/Dubai':
         return 'dubai';
-      case 'Asia/Singapore':
-        return 'singapore';
+      case 'Asia/Muscat':
+        return 'oman';
+      case 'Europe/Istanbul':
+        return 'turkiye';
+      case 'Africa/Casablanca':
+        return 'morocco';
+      case 'Africa/Algiers':
+        return 'algeria';
+      case 'Africa/Tunis':
+        return 'tunisia';
+      case 'Asia/Karachi':
+      case 'Asia/Kolkata':
+      case 'Asia/Dhaka':
+        return 'karachi';
       case 'Asia/Tehran':
         return 'tehran';
-      case 'America/New_York':
-      case 'America/Toronto':
-      case 'America/Mexico_City':
-      case 'America/Sao_Paulo':
-      case 'America/Argentina/Buenos_Aires':
-        return 'northAmerica';
+      case 'Asia/Singapore':
+      case 'Asia/Kuala_Lumpur':
+      case 'Asia/Jakarta':
+        return 'singapore';
       default:
+        final tzId = location?.timeZoneId ?? '';
+        if (tzId.startsWith('America/')) return 'northAmerica';
         return 'muslimWorldLeague';
     }
   }
 
-  static CalculationParameters _calculationParamsFor(String methodId, LocationParams? location) {
-    final effectiveMethodId =
-        methodId == 'auto' ? _resolveAutoCalculationMethodId(location) : methodId;
+  /// المعرّف الفعلي للطريقة المستخدمة (بعد حلّ «تلقائي»).
+  String effectiveMethodId(LocationParams? location) {
+    final id = _settings.calculationMethodId;
+    return id == 'auto' ? resolveAutoCalculationMethodId(location) : id;
+  }
 
-    switch (effectiveMethodId) {
+  static CalculationParameters _calculationParamsFor(String methodId) {
+    switch (methodId) {
+      case 'jordanAwqaf':
       case 'jordan':
-        // لا توجد طريقة "Jordan" ضمن adhan_dart، فنستخدم أقرب طريقة شائعة.
-        return CalculationMethodParameters.muslimWorldLeague();
+        // وزارة الأوقاف الأردنية: فجر 18°، عشاء 18°، المغرب بعد الغروب بـ 5 دقائق.
+        final params = CalculationMethodParameters.other();
+        params.fajrAngle = 18;
+        params.ishaAngle = 18;
+        params.methodAdjustments = {adhan.Prayer.maghrib: 5};
+        return params;
+      case 'algeria':
+        // وزارة الشؤون الدينية الجزائرية: فجر 18°، عشاء 17°، المغرب +3 د.
+        final params = CalculationMethodParameters.other();
+        params.fajrAngle = 18;
+        params.ishaAngle = 17;
+        params.methodAdjustments = {adhan.Prayer.maghrib: 3};
+        return params;
+      case 'tunisia':
+        final params = CalculationMethodParameters.other();
+        params.fajrAngle = 18;
+        params.ishaAngle = 18;
+        return params;
+      case 'oman':
+        // وزارة الأوقاف العُمانية: فجر 18°، عشاء 18°.
+        final params = CalculationMethodParameters.other();
+        params.fajrAngle = 18;
+        params.ishaAngle = 18;
+        return params;
       case 'dubai':
         return CalculationMethodParameters.dubai();
       case 'egyptian':
@@ -89,7 +174,10 @@ class PrayerTimesRepositoryImpl implements PrayerTimesRepository {
       case 'northAmerica':
         return CalculationMethodParameters.northAmerica();
       case 'other':
-        return CalculationMethodParameters.other();
+        final params = CalculationMethodParameters.other();
+        params.fajrAngle = 18;
+        params.ishaAngle = 17;
+        return params;
       case 'qatar':
         return CalculationMethodParameters.qatar();
       case 'singapore':
@@ -106,53 +194,62 @@ class PrayerTimesRepositoryImpl implements PrayerTimesRepository {
     }
   }
 
+  CalculationParameters _paramsFor(LocationParams location) {
+    final params = _calculationParamsFor(effectiveMethodId(location));
+    params.madhab = _settings.asrHanafi ? Madhab.hanafi : Madhab.shafi;
+    // خطوط العرض العالية (أوروبا الشمالية...): قاعدة السُبع تعطي أوقاتاً معقولة للفجر والعشاء.
+    if (location.latitude.abs() >= 48) {
+      params.highLatitudeRule = HighLatitudeRule.seventhOfTheNight;
+    }
+    return params;
+  }
+
   @override
   Future<PrayerTime> getPrayerTimes(DateTime date, LocationParams? location) async {
-    _ensureTimezoneInitialized();
-    final params = await _resolveLocation(location);
-    final coordinates = Coordinates(params.latitude, params.longitude);
-    final calculationParams =
-        _calculationParamsFor(_settings.calculationMethodId, location);
+    final loc = await _resolveLocation(location);
+    return _compute(DateTime(date.year, date.month, date.day), loc, _paramsFor(loc));
+  }
 
+  PrayerTime _compute(DateTime day, LocationParams loc, CalculationParameters params) {
     final prayerTimes = PrayerTimes(
-      coordinates: coordinates,
-      date: date,
-      calculationParameters: calculationParams,
-      precision: true,
+      coordinates: Coordinates(loc.latitude, loc.longitude),
+      date: day,
+      calculationParameters: params,
+      // تقريب لأقرب دقيقة (مطابق للتقاويم الرسمية).
+      precision: false,
     );
 
-    // تحويل أوقات UTC إلى وقت الموقع: إما بمعرف المنطقة أو بإزاحة من خط الطول
-    DateTime toLocationTime(DateTime utc) {
-      if (params.timeZoneId != null) {
-        final location = tz.getLocation(params.timeZoneId!);
-        final tzDt = tz.TZDateTime.from(utc, location);
-        return DateTime(
-          tzDt.year,
-          tzDt.month,
-          tzDt.day,
-          tzDt.hour,
-          tzDt.minute,
-          tzDt.second,
-        );
-      }
-      // عند عدم وجود معرف المنطقة: استخدام إزاحة UTC من خط طول الموقع (تقريب شائع)
-      final offsetHours = (params.longitude / 15.0).round();
-      return utc.add(Duration(hours: offsetHours));
-    }
+    // adhan_dart يعيد الأوقات بتوقيت UTC؛ نحولها لتوقيت الجهاز.
+    DateTime local(DateTime utc) => utc.toLocal();
 
     final prayers = [
-      domain.Prayer(type: domain.PrayerType.fajr, time: toLocationTime(prayerTimes.fajr)),
-      domain.Prayer(type: domain.PrayerType.dhuhr, time: toLocationTime(prayerTimes.dhuhr)),
-      domain.Prayer(type: domain.PrayerType.asr, time: toLocationTime(prayerTimes.asr)),
-      domain.Prayer(type: domain.PrayerType.maghrib, time: toLocationTime(prayerTimes.maghrib)),
-      domain.Prayer(type: domain.PrayerType.isha, time: toLocationTime(prayerTimes.isha)),
+      domain.Prayer(type: domain.PrayerType.fajr, time: local(prayerTimes.fajr)),
+      domain.Prayer(type: domain.PrayerType.dhuhr, time: local(prayerTimes.dhuhr)),
+      domain.Prayer(type: domain.PrayerType.asr, time: local(prayerTimes.asr)),
+      domain.Prayer(type: domain.PrayerType.maghrib, time: local(prayerTimes.maghrib)),
+      domain.Prayer(type: domain.PrayerType.isha, time: local(prayerTimes.isha)),
     ];
 
     return PrayerTime(
-      date: date,
+      date: day,
       prayers: prayers,
-      sunrise: toLocationTime(prayerTimes.sunrise),
+      sunrise: local(prayerTimes.sunrise),
     );
+  }
+
+  @override
+  Future<List<PrayerTime>> getPrayerTimesRange(
+    DateTime start,
+    int days,
+    LocationParams? location,
+  ) async {
+    final loc = await _resolveLocation(location);
+    final params = _paramsFor(loc);
+    final result = <PrayerTime>[];
+    for (var i = 0; i < days; i++) {
+      result.add(_compute(DateTime(start.year, start.month, start.day + i), loc, params));
+    }
+    return result;
   }
 
   @override
@@ -170,14 +267,15 @@ class PrayerTimesRepositoryImpl implements PrayerTimesRepository {
       if (now.isBefore(list[i].time)) {
         next = list[i];
         nextTime = list[i].time;
-        if (i > 0) current = list[i - 1];
+        // قبل الفجر: الصلاة الحالية هي عشاء الأمس.
+        current = i > 0 ? list[i - 1] : null;
         break;
       }
     }
     if (next == null && list.isNotEmpty) {
       current = list.last;
-      final tomorrow = DateTime(now.year, now.month, now.day + 1);
-      final tomorrowTimes = await getPrayerTimes(tomorrow, location);
+      final tomorrowTimes =
+          await getPrayerTimes(DateTime(now.year, now.month, now.day + 1), location);
       next = tomorrowTimes.prayers.first;
       nextTime = next.time;
     }
@@ -186,20 +284,19 @@ class PrayerTimesRepositoryImpl implements PrayerTimesRepository {
   }
 
   @override
-  Future<void> cacheLocation(LocationParams location) async {
-    await _local.cacheLocation(location);
-  }
+  Future<void> cacheLocation(LocationParams location) => _local.cacheLocation(location);
+
+  @override
+  Future<LocationParams?> getCachedLocation() => _local.getCachedLocation();
 
   Future<LocationParams> _resolveLocation(LocationParams? location) async {
-    if (location != null) {
-      await cacheLocation(location);
-      return location;
-    }
+    if (location != null) return location;
     final cached = await _local.getCachedLocation();
     return cached ??
         const LocationParams(
           latitude: AppConstants.defaultLatitude,
           longitude: AppConstants.defaultLongitude,
+          countryCode: 'SA',
         );
   }
 }

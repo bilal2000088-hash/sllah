@@ -949,6 +949,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Prayer times, Qibla direction, Quran, Adhkar & Tasbeeh. Your Islamic companion.'**
   String get aboutDescription;
+
+  /// No description provided for @settingsPreAdhan.
+  ///
+  /// In en, this message translates to:
+  /// **'Alert before adhan'**
+  String get settingsPreAdhan;
+
+  /// No description provided for @settingsPreAdhanMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'{minutes} min before'**
+  String settingsPreAdhanMinutes(int minutes);
+
+  /// No description provided for @settingsKahfReminder.
+  ///
+  /// In en, this message translates to:
+  /// **'Friday Surah Al-Kahf reminder'**
+  String get settingsKahfReminder;
+
+  /// No description provided for @settingsKahfReminderHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Every Friday at 9:00 AM'**
+  String get settingsKahfReminderHint;
+
+  /// No description provided for @aboutSoundCreditsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Adhan recording credits'**
+  String get aboutSoundCreditsTitle;
+
+  /// No description provided for @aboutSoundCredits.
+  ///
+  /// In en, this message translates to:
+  /// **'Sabah Fakhri adhan: public domain (Wikimedia Commons).\nAaqib Azeez adhan: uploaded by Atcovi, CC BY-SA 4.0 (Wikimedia Commons).'**
+  String get aboutSoundCredits;
+
+  /// No description provided for @rateDialogTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Enjoying Munadi?'**
+  String get rateDialogTitle;
+
+  /// No description provided for @rateDialogBody.
+  ///
+  /// In en, this message translates to:
+  /// **'A 5-star rating on Google Play helps others find the app. Thank you!'**
+  String get rateDialogBody;
+
+  /// No description provided for @rateDialogRate.
+  ///
+  /// In en, this message translates to:
+  /// **'Rate now'**
+  String get rateDialogRate;
+
+  /// No description provided for @rateDialogLater.
+  ///
+  /// In en, this message translates to:
+  /// **'Later'**
+  String get rateDialogLater;
+
+  /// No description provided for @homeShareTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Share the app'**
+  String get homeShareTooltip;
 }
 
 class _AppLocalizationsDelegate

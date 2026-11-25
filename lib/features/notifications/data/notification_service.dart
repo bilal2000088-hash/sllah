@@ -9,6 +9,7 @@ import 'package:timezone/data/latest_all.dart' as tz_data;
 import '../domain/adhkar_sound.dart';
 import '../domain/muezzin.dart';
 import 'app_sound_service.dart';
+import '../../../core/utils/device_timezone.dart';
 
 /// قناة الطريقة الأصلية لجدولة الأذان عبر AlarmManager + WorkManager (أندرويد فقط).
 const String _kAdhanChannel = 'app.munadi/adhan';
@@ -42,7 +43,15 @@ class NotificationService {
 
   /// معرفات ثابتة لتمييز إشعار الأذان عن إشعارات الأذكار (لتجنب التعدي على الـ id).
   static const int _adhanIdStart = 0;
-  static const int _adhkarIdStart = 100;
+  static const int _adhkarIdStart = 400;
+
+  /// عدد أيام جدولة الأذان المحفوظة لدى النظام (سنة كاملة).
+  /// أندرويد يحفظ الجدول كاملاً ويفعّل منه نافذة متحركة من المنبهات القادمة،
+  /// فيستمر الأذان بشكل دائم حتى لو لم يُفتح التطبيق لفترة طويلة.
+  static const int adhanScheduleDays = 365;
+
+  /// حد الإشعارات المعلقة على iOS (النظام يسمح بـ 64 كحد أقصى).
+  static const int _iosAdhanScheduleLimit = 55;
 
   static String _defaultAdhanChannelId() =>
       Muezzins.all.first.adhanChannelId;
@@ -50,8 +59,8 @@ class NotificationService {
   Future<void> initialize() async {
     if (_initialized) return;
     tz_data.initializeTimeZones();
-    // ضبط المنطقة الافتراضية لاستخدامها عند عدم تمرير timeZoneId
-    tz.setLocalLocation(tz.getLocation('UTC'));
+    // المنطقة الافتراضية = منطقة الجهاز الفعلية (أوقات الصلاة محسوبة بتوقيت الجهاز).
+    await DeviceTimeZone.resolve();
 
     const android = AndroidInitializationSettings('@mipmap/ic_launcher');
     const ios = DarwinInitializationSettings(
@@ -235,15 +244,7 @@ class NotificationService {
     final tzLocation = timeZoneId != null
         ? tz.getLocation(timeZoneId)
         : tz.local;
-    final tzScheduled = tz.TZDateTime(
-      tzLocation,
-      scheduledTime.year,
-      scheduledTime.month,
-      scheduledTime.day,
-      scheduledTime.hour,
-      scheduledTime.minute,
-      scheduledTime.second,
-    );
+    final tzScheduled = tz.TZDateTime.from(scheduledTime, tzLocation);
     if (tzScheduled.isBefore(tz.TZDateTime.now(tzLocation))) return;
 
     final isSilent = _isSilentChannel(effectiveChannelId);
@@ -328,7 +329,7 @@ class NotificationService {
     }
   }
 
-  /// جدولة إشعارات الأذان لوقت كل صلاة (اليوم + غداً للفجر).
+  /// جدولة إشعارات الأذان لوقت كل صلاة (حتى شهر مقدماً).
   /// [adhanChannelId] قناة المؤذن المختار (مثلاً adhan_makkah). إن لم يُمرَّر يُستخدم أول مؤذن.
   /// [fajrAdhanChannelId] قناة أذان الفجر فقط (اختياري). إن وُجدت تُستخدم للصلاة الأولى فقط.
   /// كل عنصر في [prayerTimes] يمكن أن يتضمن [nextPrayerLine] و [hijriDateStr] و [remainingTimeStr] لعرضها في جسم الإشعار.
@@ -349,9 +350,8 @@ class NotificationService {
   }) async {
     final baseChannel = adhanChannelId ?? _defaultAdhanChannelId();
     var id = _adhanIdStart;
-    for (var index = 0; index < prayerTimes.length; index++) {
-      final p = prayerTimes[index];
-      final isFajr = index == 0 || (index == 5 && prayerTimes.length > 5);
+    for (final p in prayerTimes) {
+      final isFajr = p.name == 'Fajr' || p.nameAr == 'الفجر';
       final channel = (isFajr && fajrAdhanChannelId != null)
           ? fajrAdhanChannelId
           : baseChannel;
@@ -542,7 +542,7 @@ class NotificationService {
         adhkarBodies[categoryId]?.isNotEmpty == true ? adhkarBodies[categoryId]! : fallback;
 
     int toEpochMs(DateTime d) {
-      final tzDt = tz.TZDateTime(tzLocation, d.year, d.month, d.day, d.hour, d.minute, d.second);
+      final tzDt = tz.TZDateTime.from(d, tzLocation);
       return tzDt.millisecondsSinceEpoch;
     }
 
@@ -638,15 +638,7 @@ class NotificationService {
     var id = _adhanIdStart;
     for (var i = 0; i < prayerTimes.length; i++) {
       final p = prayerTimes[i];
-      final tzScheduled = tz.TZDateTime(
-        tzLocation,
-        p.time.year,
-        p.time.month,
-        p.time.day,
-        p.time.hour,
-        p.time.minute,
-        p.time.second,
-      );
+      final tzScheduled = tz.TZDateTime.from(p.time, tzLocation);
       if (tzScheduled.millisecondsSinceEpoch <= now) continue;
       // الصلاة القادمة بعد هذه (لإظهارها في الإشعار مع الوقت المتبقي عند وقت الظهور).
       // nextPrayerLine مُنسّق حسب صيغة الوقت المختارة من الإعدادات (12 أو 24 ساعة).
@@ -657,22 +649,18 @@ class NotificationService {
         final next = prayerTimes[i + 1];
         nextPrayerNameAr = next.nameAr;
         nextPrayerTimeStr = '${next.time.hour.toString().padLeft(2, '0')}:${next.time.minute.toString().padLeft(2, '0')}';
-        final tzNext = tz.TZDateTime(
-          tzLocation,
-          next.time.year,
-          next.time.month,
-          next.time.day,
-          next.time.hour,
-          next.time.minute,
-          next.time.second,
-        );
+        final tzNext = tz.TZDateTime.from(next.time, tzLocation);
         nextPrayerEpochMs = tzNext.millisecondsSinceEpoch;
       }
-      // أذان الفجر: العنصر الأول أو الأخير (فجر غداً) يستخدمان قناة الفجر إن وُجدت
-      final isFajr = i == 0 || (i == 5 && prayerTimes.length > 5);
+      final isFajr = p.name == 'Fajr' || p.nameAr == 'الفجر';
       final channelId = (isFajr && fajrAdhanChannelId != null)
           ? fajrAdhanChannelId
           : adhanChannelId;
+      final effectiveMuezzinId =
+          channelId.replaceFirst('adhan_', '').replaceAll('_silent', '');
+      final soundRaw = channelId.endsWith('_silent')
+          ? null
+          : Muezzins.getById(effectiveMuezzinId).rawResource;
       final entry = <String, dynamic>{
         'id': id,
         'title': 'أذان ${p.nameAr}',
@@ -680,6 +668,9 @@ class NotificationService {
         'epochMs': tzScheduled.millisecondsSinceEpoch,
         'channelId': channelId,
       };
+      if (soundRaw != null && soundRaw.isNotEmpty) {
+        entry['soundRaw'] = soundRaw;
+      }
       if (locationName != null && locationName.trim().isNotEmpty) {
         entry['locationName'] = locationName.trim();
       }
@@ -694,7 +685,10 @@ class NotificationService {
       list.add(entry);
       id++;
     }
-    if (list.isEmpty) return;
+    if (list.isEmpty) {
+      await clearAdhanViaNative();
+      return;
+    }
     try {
       final ok = await MethodChannel(_kAdhanChannel).invokeMethod<bool>(
         'saveAndScheduleAdhan',
@@ -712,7 +706,97 @@ class NotificationService {
     }
   }
 
-  /// جدولة كل الإشعارات (أذان + أذكار) من أوقات الصلاة اليوم وغداً والموقع.
+  /// إلغاء جدولة الأذان الأصلية على أندرويد (AlarmManager + الكاش).
+  static Future<void> clearAdhanViaNative() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await MethodChannel(_kAdhanChannel).invokeMethod<bool>('clearAdhanSchedule');
+    } on PlatformException catch (e) {
+      if (kDebugMode) debugPrint('Adhan: native clear failed ${e.code} ${e.message}');
+    }
+  }
+
+  /// معرفات تنبيهات قبل الأذان وتذكير الكهف (نطاق منفصل عن الأذان والأذكار).
+  static const int _reminderIdStart = 600;
+  static const int _kahfIdStart = 690;
+
+  /// عدد الأيام التي تُجدول لها تنبيهات قبل الأذان (تُجدَّد عند كل فتح للتطبيق).
+  static const int preAdhanScheduleDays = 14;
+
+  /// يبني قائمة التنبيهات الإضافية: قبل الأذان بـ [preAdhanMinutes] دقيقة (0 = إيقاف)،
+  /// وتذكير سورة الكهف صباح الجمعتين القادمتين إذا كان [kahfEnabled].
+  /// الأوقات في [prayers] بتوقيت الجهاز؛ تُرجع قائمة جاهزة للجدولة الأصلية.
+  @visibleForTesting
+  static List<Map<String, dynamic>> buildReminderEntries({
+    required List<({String name, String nameAr, DateTime time})> prayers,
+    required int preAdhanMinutes,
+    required bool kahfEnabled,
+    required DateTime now,
+    int Function(DateTime)? toEpochMs,
+  }) {
+    final epoch = toEpochMs ?? (DateTime d) => d.millisecondsSinceEpoch;
+    final list = <Map<String, dynamic>>[];
+    if (preAdhanMinutes > 0) {
+      final limit = now.add(const Duration(days: preAdhanScheduleDays));
+      var id = _reminderIdStart;
+      for (final p in prayers) {
+        if (id >= _kahfIdStart) break;
+        final at = p.time.subtract(Duration(minutes: preAdhanMinutes));
+        if (!at.isAfter(now) || p.time.isAfter(limit)) continue;
+        list.add({
+          'id': id++,
+          'title': 'اقترب أذان ${p.nameAr}',
+          'body': 'بعد $preAdhanMinutes دقيقة — استعد للصلاة وتوضأ',
+          'epochMs': epoch(at),
+        });
+      }
+    }
+    if (kahfEnabled) {
+      var day = DateTime(now.year, now.month, now.day, 9);
+      var id = _kahfIdStart;
+      while (id < _kahfIdStart + 2) {
+        if (day.weekday == DateTime.friday && day.isAfter(now)) {
+          list.add({
+            'id': id++,
+            'title': 'يوم الجمعة — سورة الكهف',
+            'body': '«من قرأ سورة الكهف يوم الجمعة أضاء له من النور ما بين الجمعتين». اضغط لقراءتها',
+            'epochMs': epoch(day),
+            'openSurah': 18,
+          });
+        }
+        day = DateTime(day.year, day.month, day.day + 1, 9);
+      }
+    }
+    return list;
+  }
+
+  /// على أندرويد: جدولة التنبيهات الإضافية (قبل الأذان + الكهف). قائمة فارغة تلغي السابق.
+  static Future<void> scheduleRemindersViaNative({
+    required List<({String name, String nameAr, DateTime time})> prayers,
+    required String? timeZoneId,
+    required int preAdhanMinutes,
+    required bool kahfEnabled,
+  }) async {
+    if (!Platform.isAndroid) return;
+    final tzLocation = timeZoneId != null ? tz.getLocation(timeZoneId) : tz.local;
+    final list = buildReminderEntries(
+      prayers: prayers,
+      preAdhanMinutes: preAdhanMinutes,
+      kahfEnabled: kahfEnabled,
+      now: DateTime.now(),
+      toEpochMs: (d) => tz.TZDateTime.from(d, tzLocation).millisecondsSinceEpoch,
+    );
+    try {
+      await MethodChannel(_kAdhanChannel).invokeMethod<bool>(
+        'saveAndScheduleReminders',
+        <String, dynamic>{'schedule': jsonEncode(list)},
+      );
+    } on PlatformException catch (e) {
+      if (kDebugMode) debugPrint('Reminders: native schedule failed ${e.code} ${e.message}');
+    }
+  }
+
+  /// جدولة كل الإشعارات (أذان حتى شهر + أذكار اليوم) من أوقات الصلاة والموقع.
   /// [adhkarChannelId] قناة صوت تذكير الأذكار (من الصوت المختار). تُستخدم قناة صامتة عند كتم الصوت.
   /// [adhkarSchedule] أوقات ظهور إشعارات الأذكار (دقائق بعد الشروق/الفجر/الصلاة، وساعة أذكار النوم).
   static Future<void> scheduleAllFromPrayerTimes({
@@ -732,7 +816,7 @@ class NotificationService {
       String? nextPrayerLine,
       String? hijriDateStr,
       String? remainingTimeStr,
-    })>? tomorrowPrayers,
+    })>? upcomingPrayerTimes,
     String? timeZoneId,
     String? locationName,
     String? adhanChannelId,
@@ -752,6 +836,8 @@ class NotificationService {
     int customReminderHour = 8,
     int customReminderMinute = 0,
     double volume = 1.0,
+    int preAdhanMinutes = 0,
+    bool kahfReminderEnabled = false,
   }) async {
     final ns = NotificationService.instance;
     await ns.cancelAll();
@@ -769,16 +855,21 @@ class NotificationService {
         ? baseAdhkar
         : (soundEnabled ? baseAdhkar : '${baseAdhkar}_silent');
 
-    final forAthan = <({
+    var forAthan = <({
       String name,
       String nameAr,
       DateTime time,
       String? nextPrayerLine,
       String? hijriDateStr,
       String? remainingTimeStr,
-    })>[...todayPrayers];
-    if (tomorrowPrayers != null && tomorrowPrayers.isNotEmpty) {
-      forAthan.addAll(tomorrowPrayers);
+    })>[
+      if (upcomingPrayerTimes != null && upcomingPrayerTimes.isNotEmpty)
+        ...upcomingPrayerTimes
+      else
+        ...todayPrayers,
+    ];
+    if (!Platform.isAndroid && forAthan.length > _iosAdhanScheduleLimit) {
+      forAthan = forAthan.take(_iosAdhanScheduleLimit).toList();
     }
 
     if (adhanEnabled) {
@@ -801,6 +892,8 @@ class NotificationService {
           fajrAdhanChannelId: fajrChannel,
         );
       }
+    } else {
+      await clearAdhanViaNative();
     }
 
     if (adhkarEnabled) {
@@ -839,6 +932,13 @@ class NotificationService {
         );
       }
     }
+
+    await NotificationService.scheduleRemindersViaNative(
+      prayers: [for (final p in forAthan) (name: p.name, nameAr: p.nameAr, time: p.time)],
+      timeZoneId: timeZoneId,
+      preAdhanMinutes: preAdhanMinutes,
+      kahfEnabled: kahfReminderEnabled,
+    );
   }
 
   Future<void> cancelAll() => _plugin.cancelAll();

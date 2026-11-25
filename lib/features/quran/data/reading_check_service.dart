@@ -1,462 +1,564 @@
-import 'package:speech_to_text/speech_to_text.dart';
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:speech_to_text/speech_recognition_error.dart';
 import 'package:speech_to_text/speech_recognition_result.dart';
+import 'package:speech_to_text/speech_to_text.dart';
 import 'package:volume_controller/volume_controller.dart';
 
-/// طريقة احتساب نتيجة فحص القراءة.
-/// - [strict]: النجاح فقط عندما لا يوجد أي خطأ (الطريقة الافتراضية).
-/// - [percentage]: النجاح عندما تكون نسبة الكلمات الصحيحة من إجمالي الكلمات المتوقعة أكبر من أو تساوي العتبة (مثلاً 85%).
+/// طريقة احتساب نتيجة التسميع.
 enum ReadingScoreMethod {
-  /// صارم: نجاح فقط إذا لم يُرصد أي خطأ.
+  /// صارم: نجاح فقط إذا لم يُرصد أي خطأ في الجزء المقروء.
   strict,
-  /// نسبة مئوية: نجاح إذا نسبة الكلمات الصحيحة ≥ العتبة.
+
+  /// نسبة مئوية: نجاح إذا كانت نسبة الكلمات الصحيحة ≥ 85%.
   percentage,
 }
 
-/// نتيجة تحليل خطأ في القراءة (كلمة ناقصة / خاطئة / زائدة).
-enum ReadingErrorType { missing, wrong, extra }
+/// حالة كل كلمة من كلمات الصفحة بعد مطابقتها مع التلاوة.
+enum WordStatus { pending, correct, wrong, missing }
 
-/// تمثيل خطأ واحد في القراءة.
-class ReadingError {
-  const ReadingError({
-    required this.type,
-    required this.word,
-    this.expectedWord,
-    this.position,
-  });
-  final ReadingErrorType type;
-  final String word;
-  final String? expectedWord;
-  final int? position;
+// ───────────────────────── تطبيع النص ─────────────────────────
+
+final RegExp _marks = RegExp('[ؐ-ًؚ-ٰٟۖ-ۭـ]');
+final RegExp _nonArabic = RegExp('[^ء-ي]');
+final RegExp _ws = RegExp(r'\s+');
+
+/// «هيكل» الكلمة للمقارنة: بلا تشكيل ولا علامات وقف ولا ألفات، مع توحيد الهمزات والتاء المربوطة.
+/// يجعل الرسم العثماني (ٱلرَّحۡمَٰنِ، ٱلصَّلَوٰةَ) قابلاً للمقارنة مع الإملاء العادي (الرحمن، الصلاة)
+/// الذي يُرجعه محرك التعرف على الكلام.
+String wordSkeleton(String word) {
+  var s = word.replaceAll(_marks, '');
+  s = s
+      .replaceAll('ة', 'ه')
+      .replaceAll('ى', 'ي')
+      .replaceAll('ئ', 'ي')
+      .replaceAll('ی', 'ي')
+      .replaceAll('ؤ', 'و')
+      .replaceAll('ک', 'ك')
+      .replaceAll(RegExp('[ءأإآٱا]'), '');
+  return s.replaceAll(_nonArabic, '');
 }
 
-/// نتيجة فحص القراءة بالذكاء الاصطناعي.
-class ReadingCheckResult {
-  const ReadingCheckResult({
-    required this.expectedText,
-    required this.spokenText,
-    required this.errors,
-    required this.success,
-    this.errorMessage,
-    this.totalWords,
-    this.correctWords,
-    this.percentage,
-  });
-  final String expectedText;
-  final String spokenText;
-  final List<ReadingError> errors;
-  final bool success;
-  final String? errorMessage;
-  /// إجمالي كلمات النص المتوقع (للطريقة النسبة المئوية).
-  final int? totalWords;
-  /// عدد الكلمات الصحيحة من النص المتوقع (للطريقة النسبة المئوية).
-  final int? correctWords;
-  /// نسبة الكلمات الصحيحة 0.0–1.0 (للطريقة النسبة المئوية).
-  final double? percentage;
+/// أسماء الحروف المقطعة كما تُنطق (الٓمٓ = ألف لام ميم).
+const Map<String, String> _letterNames = {
+  'لف': '', // ألف (بعد حذف الألفات تصبح «لف»)
+  'لم': 'ل', // لام
+  'ميم': 'م',
+  'مم': 'م',
+  'صد': 'ص', // صاد
+  'ر': 'ر', // را
+  'ري': 'ر',
+  'كف': 'ك', // كاف
+  'ه': 'ه', // ها
+  'هي': 'ه',
+  'ي': 'ي', // يا
+  'عين': 'ع',
+  'عن': 'ع',
+  'ط': 'ط', // طا
+  'سين': 'س',
+  'سن': 'س',
+  'ح': 'ح', // حا
+  'قف': 'ق', // قاف
+  'نون': 'ن',
+  'نن': 'ن',
+};
+
+String? _lettersFromNames(List<String> skeletons) {
+  final b = StringBuffer();
+  for (final s in skeletons) {
+    final l = _letterNames[s];
+    if (l == null) return null;
+    b.write(l);
+  }
+  return b.toString();
 }
 
-/// نطاق الحركات والتشكيل العربي.
-final RegExp _arabicDiacritics = RegExp(
-  r'[\u064B-\u065F\u06D6-\u06DC\u06DF-\u06ED]',
-);
-
-/// تعبير منسق مسبقاً لتقسيم الكلمات (أداء أسرع).
-final RegExp _wordSplit = RegExp(r'\s+');
-
-/// تطبيع النص للمقارنة فقط: المرجع يبقى القرآن بكامل الحركات والتجويد.
-/// التعرف على الصوت يخرج نصاً بدون تشكيل، لذلك نزيل الحركات من الطرفين عند المقارنة.
-String normalizeArabicForComparison(String text) {
-  if (text.isEmpty) return text;
-  // الألف الخنجرية (ٰ) → ا
-  String result = text.replaceAll('\u0670', 'ا');
-  result = result.replaceAll(_arabicDiacritics, '');
-  // تطبيع أشكال الألف (أ إ آ ٱ → ا)
-  result = result
-      .replaceAll('أ', 'ا')
-      .replaceAll('إ', 'ا')
-      .replaceAll('آ', 'ا')
-      .replaceAll('ٱ', 'ا');
-  result = result.replaceAll('ى', 'ي');
-  result = result.replaceAll('ة', 'ه');
-  // توحيد الألف الممدودة
-  while (result.contains('اا')) result = result.replaceAll('اا', 'ا');
-  // إزالة رموز المصاحف والأرقام
-  result = result
-      .replaceAll('\u06DE', '')
-      .replaceAll('\u06E9', '')
-      .replaceAll('\uFDFD', '')
-      .replaceAll(RegExp(r'[٠-٩0-9]'), '');
-  result = result.replaceAll(_wordSplit, ' ').trim();
-  return result;
+int _levenshtein(String a, String b, int maxDist) {
+  final la = a.length, lb = b.length;
+  if ((la - lb).abs() > maxDist) return maxDist + 1;
+  var prev = List<int>.generate(lb + 1, (j) => j);
+  var cur = List<int>.filled(lb + 1, 0);
+  for (var i = 1; i <= la; i++) {
+    cur[0] = i;
+    var rowMin = cur[0];
+    for (var j = 1; j <= lb; j++) {
+      final cost = a.codeUnitAt(i - 1) == b.codeUnitAt(j - 1) ? 0 : 1;
+      cur[j] = math.min(
+        math.min(prev[j] + 1, cur[j - 1] + 1),
+        prev[j - 1] + cost,
+      );
+      if (cur[j] < rowMin) rowMin = cur[j];
+    }
+    if (rowMin > maxDist) return maxDist + 1;
+    final t = prev;
+    prev = cur;
+    cur = t;
+  }
+  return prev[lb];
 }
 
-/// إزالة التطويل (ـ) من كلمة للمقارنة السريعة.
-String _stripTatweel(String s) {
-  if (!s.contains('\u0640')) return s;
-  return s.replaceAll('\u0640', '');
-}
-
-/// تحقق من تطابق كلمتين بعد التطبيع — سريع ومباشر مع مرونة للتعرف على الصوت.
-bool _wordsMatch(String expected, String spoken) {
+/// هل هيكلا الكلمتين متطابقان بما يكفي (مع سماح بفرق حرف للكلمات الطويلة).
+bool skeletonsMatch(String expected, String spoken) {
   if (expected == spoken) return true;
   if (expected.isEmpty || spoken.isEmpty) return false;
-  final ex = _stripTatweel(expected);
-  final sp = _stripTatweel(spoken);
-  if (ex == sp) return true;
-  final el = ex.length;
-  final sl = sp.length;
-  final diff = (el - sl).abs();
-  if (diff > 4) return false;
-  if (ex.startsWith(sp) || sp.startsWith(ex)) return true;
-  if (el >= sl && ex.contains(sp)) return true;
-  if (sl >= el && sp.contains(ex)) return true;
-  int same = 0;
-  final minLen = el < sl ? el : sl;
-  for (int i = 0; i < minLen; i++) {
-    if (ex[i] == sp[i]) same++; else break;
-  }
-  return same >= minLen - 2 && diff <= 3;
+  final len = math.max(expected.length, spoken.length);
+  if (len <= 3) return false;
+  final tolerance = len >= 8 ? 2 : 1;
+  return _levenshtein(expected, spoken, tolerance) <= tolerance;
 }
 
-/// مطابقة أوسع: لا نعدّ الكلمة خطأ إن كان التشابه كافياً (تعرف أو نطق قريب).
-bool _wordsMatchLenient(String expected, String spoken) {
-  if (expected.isEmpty || spoken.isEmpty) return true;
-  final ex = _stripTatweel(expected);
-  final sp = _stripTatweel(spoken);
-  final el = ex.length;
-  final sl = sp.length;
-  if ((el - sl).abs() > 5) return false;
-  if (ex.contains(sp) || sp.contains(ex)) return true;
-  int same = 0;
-  final minLen = el < sl ? el : sl;
-  for (int i = 0; i < minLen; i++) {
-    if (ex[i] == sp[i]) same++;
-  }
-  return same >= minLen - 3;
+// ───────────────────────── المطابقة (محاذاة) ─────────────────────────
+
+/// كلمة متوقعة من الصفحة مع موقعها في الآية (بنفس فهرسة العرض).
+class ExpectedWord {
+  const ExpectedWord({
+    required this.verseNumber,
+    required this.indexInVerse,
+    required this.text,
+    required this.skeleton,
+  });
+  final int verseNumber;
+  final int indexInVerse;
+  final String text;
+  final String skeleton;
 }
 
-/// يقارن النص المقروء (من الصوت) بالنص المتوقع ويُرجع قائمة أخطاء بشكل سريع ومباشر.
-/// يمرّ مرة واحدة على الكلمات مع إعادة مزامنة واضحة عند الخطأ.
-List<ReadingError> compareReading(String expectedNormalized, String spokenNormalized) {
-  final errors = <ReadingError>[];
-  final expectedWords = expectedNormalized.split(_wordSplit).where((s) => s.isNotEmpty).toList();
-  final spokenWords = spokenNormalized.split(_wordSplit).where((s) => s.isNotEmpty).toList();
-  final expLen = expectedWords.length;
-  final spkLen = spokenWords.length;
-
-  int i = 0, j = 0;
-  int pos = 0;
-  const maxResync = 6;
-
-  while (i < expLen || j < spkLen) {
-    final exp = i < expLen ? expectedWords[i] : null;
-    final spk = j < spkLen ? spokenWords[j] : null;
-
-    if (exp != null && spk != null) {
-      if (_wordsMatch(exp, spk)) {
-        i++;
-        j++;
-        pos++;
-        continue;
-      }
-      // كلمة متوقعة نُسِقت → ناقصة
-      if (i + 1 < expLen && _wordsMatch(expectedWords[i + 1], spk)) {
-        errors.add(ReadingError(type: ReadingErrorType.missing, word: exp, position: pos));
-        i++;
-        pos++;
-        continue;
-      }
-      // كلمة منطوقة زائدة (المتوقع يطابق التالي المنطوق)
-      if (j + 1 < spkLen && _wordsMatch(exp, spokenWords[j + 1])) {
-        errors.add(ReadingError(type: ReadingErrorType.extra, word: spk, position: pos));
-        j++;
-        continue;
-      }
-      // تشابه مرن (تعرف أو نطق قريب) → لا نعدّها خطأ
-      if (_wordsMatchLenient(exp, spk)) {
-        i++;
-        j++;
-        pos++;
-        continue;
-      }
-      // خطأ استبدال: تسجيل مباشر ثم إعادة مزامنة سريعة
-      errors.add(ReadingError(
-        type: ReadingErrorType.wrong,
-        word: spk,
-        expectedWord: exp,
-        position: pos,
-      ));
-      i++;
-      j++;
-      pos++;
-      // إعادة مزامنة في مرور واحد: البحث عن أول تطابق ضمن نافذة صغيرة
-      bool synced = false;
-      for (int w = 1; w <= maxResync; w++) {
-        if (i >= expLen || j >= spkLen) break;
-        final ei = i;
-        final ej = j;
-        for (int di = 0; di <= w && ei + di < expLen; di++) {
-          for (int dj = 0; dj <= w && ej + dj < spkLen; dj++) {
-            if (di == 0 && dj == 0) continue;
-            if (_wordsMatch(expectedWords[ei + di], spokenWords[ej + dj])) {
-              for (int t = 0; t < di; t++) {
-                errors.add(ReadingError(type: ReadingErrorType.missing, word: expectedWords[i + t], position: pos + t));
-              }
-              for (int t = 0; t < dj; t++) {
-                errors.add(ReadingError(type: ReadingErrorType.extra, word: spokenWords[j + t], position: pos + di));
-              }
-              i = ei + di;
-              j = ej + dj;
-              pos += di;
-              synced = true;
-              break;
-            }
-          }
-          if (synced) break;
-        }
-        if (synced) break;
-      }
-      continue;
-    }
-    if (exp != null) {
-      errors.add(ReadingError(type: ReadingErrorType.missing, word: exp, position: pos));
-      i++;
-      pos++;
-    }
-    if (spk != null) {
-      errors.add(ReadingError(type: ReadingErrorType.extra, word: spk, position: pos));
-      j++;
-    }
-  }
-  return errors;
-}
-
-/// عدد كلمات النص المتوقع التي تُعتبر "مقروءة" حسب النص المنطوق (من البداية متتابعة) — سريع.
-int countRevealedWordsFromStart(String expectedText, String spokenText) {
-  final expectedNorm = normalizeArabicForComparison(expectedText);
-  final spokenNorm = normalizeArabicForComparison(spokenText);
-  if (spokenNorm.isEmpty) return 0;
-  final expectedWords = expectedNorm.split(_wordSplit).where((s) => s.isNotEmpty).toList();
-  final spokenWords = spokenNorm.split(_wordSplit).where((s) => s.isNotEmpty).toList();
-  int i = 0, j = 0;
-  final expLen = expectedWords.length;
-  final spkLen = spokenWords.length;
-  while (i < expLen && j < spkLen) {
-    if (_wordsMatch(expectedWords[i], spokenWords[j])) {
-      i++;
-      j++;
-    } else {
-      j++;
-    }
-  }
-  return i;
-}
-
-/// إزالة رقم الآية من بداية النص (أرقام عربية ٠-٩، فارسية ۰-۹، إنجليزية) حتى لا تمنع مطابقة الآية.
-String stripLeadingVerseNumber(String text) {
-  return text.replaceFirst(RegExp(r'^[\s٠-٩0-9\u06F0-\u06F9\.\-]+'), '').trim();
-}
-
-/// مقارنة سريعة للنص الكامل (كل الآيات) مع المنطوق وتوزيع الكلمات المكشوفة على كل آية.
-List<int> getRevealedWordCountsPerVerse(List<String> verseTexts, String spokenText) {
-  if (verseTexts.isEmpty) return [];
-  final stripped = verseTexts.map((t) => stripLeadingVerseNumber(t)).toList();
-  final fullExpected = stripped.join(' ');
-  final totalRevealed = countRevealedWordsFromStart(fullExpected, spokenText);
-  final wordCounts = stripped
-      .map((t) => normalizeArabicForComparison(t).split(_wordSplit).where((s) => s.isNotEmpty).length)
-      .toList();
-  final result = <int>[];
-  var cumulative = 0;
-  for (var i = 0; i < wordCounts.length; i++) {
-    final count = wordCounts[i];
-    result.add((totalRevealed - cumulative).clamp(0, count));
-    cumulative += count;
-  }
-  return result;
-}
-
-/// يُرجع عدد الكلمات المكشوفة من بداية آية واحدة والنص المنطوق المتبقي — للمقارنة السريعة آية بآية.
-(int revealedCount, String remainingSpoken) countRevealedWordsForVerse(
-  String expectedVerseText,
-  String spokenText,
+/// تقسيم آيات الصفحة إلى كلمات قابلة للمطابقة.
+/// الفهرسة تطابق تقسيم العرض (`\S+`) فتُلوَّن/تُكشف الكلمة الصحيحة على الصفحة.
+List<ExpectedWord> buildExpectedWords(
+  List<({int number, String text})> verses,
 ) {
-  final withoutNumber = stripLeadingVerseNumber(expectedVerseText);
-  final expectedNorm = normalizeArabicForComparison(withoutNumber);
-  final spokenNorm = normalizeArabicForComparison(spokenText);
-  if (spokenNorm.isEmpty) return (0, spokenText);
-  final expectedWords = expectedNorm.split(_wordSplit).where((s) => s.isNotEmpty).toList();
-  final spokenWords = spokenNorm.split(_wordSplit).where((s) => s.isNotEmpty).toList();
-  int i = 0, j = 0;
-  final expLen = expectedWords.length;
-  final spkLen = spokenWords.length;
-  while (i < expLen && j < spkLen) {
-    if (_wordsMatch(expectedWords[i], spokenWords[j])) {
-      i++;
-      j++;
-    } else {
-      j++;
+  final out = <ExpectedWord>[];
+  final token = RegExp(r'\S+');
+  for (final v in verses) {
+    var idx = 0;
+    for (final m in token.allMatches(v.text)) {
+      final sk = wordSkeleton(m.group(0)!);
+      if (sk.isNotEmpty) {
+        out.add(
+          ExpectedWord(
+            verseNumber: v.number,
+            indexInVerse: idx,
+            text: m.group(0)!,
+            skeleton: sk,
+          ),
+        );
+      }
+      idx++;
     }
   }
-  final remaining = j < spkLen ? spokenWords.sublist(j).join(' ') : '';
-  return (i, remaining);
+  return out;
 }
 
-/// خدمة التحقق من القراءة باستخدام التعرف على الصوت ومقارنة النص.
+/// خطأ في التلاوة لعرضه في النتيجة.
+class RecitationMistake {
+  const RecitationMistake({
+    required this.status,
+    required this.expected,
+    this.spoken,
+  });
+  final WordStatus status; // wrong أو missing
+  final ExpectedWord expected;
+  final String? spoken;
+}
+
+/// نتيجة محاذاة التلاوة مع كلمات الصفحة.
+class RecitationAlignment {
+  const RecitationAlignment({
+    required this.statuses,
+    required this.progress,
+    required this.extraWords,
+    required this.spokenForWrong,
+  });
+
+  /// حالة كل كلمة متوقعة (pending للكلمات التي لم تُقرأ بعد).
+  final List<WordStatus> statuses;
+
+  /// عدد الكلمات المتوقعة التي وصل إليها القارئ (مؤشر التقدّم).
+  final int progress;
+
+  /// كلمات زائدة قالها القارئ وليست في النص.
+  final List<String> extraWords;
+
+  /// ما قاله القارئ مكان الكلمة الخاطئة (فهرس الكلمة → المنطوق).
+  final Map<int, String> spokenForWrong;
+
+  static const empty = RecitationAlignment(
+    statuses: [],
+    progress: 0,
+    extraWords: [],
+    spokenForWrong: {},
+  );
+
+  int count(WordStatus s) => statuses.where((e) => e == s).length;
+  int get correct => count(WordStatus.correct);
+  int get wrong => count(WordStatus.wrong);
+  int get missing => count(WordStatus.missing);
+  int get errors => wrong + missing;
+}
+
+/// محاذاة النص المنطوق مع كلمات الصفحة (برمجة ديناميكية):
+/// تطابق = 0، استبدال/نقص/زيادة = 1، ونهاية الصفحة غير المقروءة مجانية
+/// (فالقارئ قد يكون في منتصف الصفحة). تدعم دمج كلمتين منطوقتين لكلمة واحدة
+/// (يَٰٓأَيُّهَا = يا أيها) وأسماء الحروف المقطعة (الٓمٓ = ألف لام ميم).
+///
+/// [live]: أثناء التسجيل لا تُعدّ آخر كلمة خطأً بعد (قد تكون نتيجة جزئية لم تكتمل).
+RecitationAlignment alignRecitation(
+  List<ExpectedWord> expected,
+  String spokenText, {
+  bool live = false,
+}) {
+  final spokenRaw = spokenText.split(_ws).where((w) => w.isNotEmpty).toList();
+  final spoken = <String>[];
+  final spokenOrig = <String>[];
+  for (final w in spokenRaw) {
+    final sk = wordSkeleton(w);
+    if (sk.isEmpty) continue;
+    spoken.add(sk);
+    spokenOrig.add(w);
+  }
+  final n = expected.length;
+  final m = spoken.length;
+  if (n == 0) return RecitationAlignment.empty;
+  if (m == 0) {
+    return RecitationAlignment(
+      statuses: List.filled(n, WordStatus.pending),
+      progress: 0,
+      extraWords: const [],
+      spokenForWrong: const {},
+    );
+  }
+
+  final w = m + 1;
+  final cost = Int32List((n + 1) * w);
+  // 0 تطابق، 1 استبدال، 2 نقص، 3 زيادة، 6 كلمتان متوقعتان = كلمة منطوقة، 10+k دمج k كلمات منطوقة
+  final op = Uint8List((n + 1) * w);
+  for (var j = 1; j <= m; j++) {
+    cost[j] = j;
+    op[j] = 3;
+  }
+  for (var i = 1; i <= n; i++) {
+    cost[i * w] = i;
+    op[i * w] = 2;
+  }
+
+  final exSk = [for (final e in expected) e.skeleton];
+  for (var i = 1; i <= n; i++) {
+    final e = exSk[i - 1];
+    for (var j = 1; j <= m; j++) {
+      final match = skeletonsMatch(e, spoken[j - 1]);
+      var best = cost[(i - 1) * w + j - 1] + (match ? 0 : 1);
+      var bop = match ? 0 : 1;
+      final up = cost[(i - 1) * w + j] + 1;
+      if (up < best) {
+        best = up;
+        bop = 2;
+      }
+      final left = cost[i * w + j - 1] + 1;
+      if (left < best) {
+        best = left;
+        bop = 3;
+      }
+      // دمج 2..5 كلمات منطوقة في كلمة واحدة (يا أيها، أسماء الحروف المقطعة).
+      for (var k = 2; k <= 5 && k <= j; k++) {
+        final prevCost = cost[(i - 1) * w + j - k];
+        if (best <= prevCost) continue;
+        final parts = spoken.sublist(j - k, j);
+        final ok =
+            (k <= 3 && skeletonsMatch(e, parts.join())) ||
+            _lettersFromNames(parts) == e;
+        if (ok) {
+          best = prevCost;
+          bop = 10 + k;
+        }
+      }
+      if (i >= 2 && best > cost[(i - 2) * w + j - 1]) {
+        if (skeletonsMatch(exSk[i - 2] + e, spoken[j - 1])) {
+          best = cost[(i - 2) * w + j - 1];
+          bop = 6;
+        }
+      }
+      cost[i * w + j] = best;
+      op[i * w + j] = bop;
+    }
+  }
+
+  // نهاية الصفحة غير المقروءة مجانية: نختار أبعد i بأقل تكلفة.
+  var endI = 0;
+  var endCost = cost[m];
+  for (var i = 1; i <= n; i++) {
+    final c = cost[i * w + m];
+    if (c <= endCost) {
+      endCost = c;
+      endI = i;
+    }
+  }
+
+  final statuses = List<WordStatus>.filled(n, WordStatus.pending);
+  final extras = <String>[];
+  final spokenForWrong = <int, String>{};
+  var i = endI, j = m;
+  while (i > 0 || j > 0) {
+    final o = op[i * w + j];
+    switch (o) {
+      case 0:
+        statuses[i - 1] = WordStatus.correct;
+        i--;
+        j--;
+      case 1:
+        statuses[i - 1] = WordStatus.wrong;
+        spokenForWrong[i - 1] = spokenOrig[j - 1];
+        i--;
+        j--;
+      case 2:
+        statuses[i - 1] = WordStatus.missing;
+        i--;
+      case 3:
+        extras.add(spokenOrig[j - 1]);
+        j--;
+      case 12:
+      case 13:
+      case 14:
+      case 15:
+        statuses[i - 1] = WordStatus.correct;
+        i--;
+        j -= o - 10;
+      case 6:
+        statuses[i - 1] = WordStatus.correct;
+        statuses[i - 2] = WordStatus.correct;
+        i -= 2;
+        j--;
+    }
+  }
+
+  // أثناء التسجيل: آخر كلمة قد تكون جزئية — لا نحكم عليها بعد.
+  if (live && endI > 0 && statuses[endI - 1] == WordStatus.wrong) {
+    statuses[endI - 1] = WordStatus.pending;
+    spokenForWrong.remove(endI - 1);
+  }
+
+  return RecitationAlignment(
+    statuses: statuses,
+    progress: endI,
+    extraWords: extras.reversed.toList(),
+    spokenForWrong: spokenForWrong,
+  );
+}
+
+// ───────────────────────── التعرف على الكلام ─────────────────────────
+
+/// خدمة الاستماع المتواصل للتلاوة.
+/// أندرويد يوقف التعرف بعد صمت قصير، لذا نعيد التشغيل تلقائياً ونجمع النص عبر الجلسات.
 class ReadingCheckService {
   ReadingCheckService._();
-  static final ReadingCheckService _instance = ReadingCheckService._();
-  static ReadingCheckService get instance => _instance;
+  static final ReadingCheckService instance = ReadingCheckService._();
 
   final SpeechToText _speech = SpeechToText();
+  bool _initialized = false;
+  String? _localeId;
 
-  bool _isListening = false;
-  bool get isListening => _isListening;
+  bool _active = false;
+  bool get isListening => _active;
 
-  /// التحقق من توفر التعرف على الصوت وطلب الصلاحيات.
-  Future<bool> initialize() async {
-    return _speech.initialize(
-      onError: (_) {},
-      onStatus: (_) {},
+  /// مستوى الصوت الحالي (لتحريك مؤشر الميكروفون).
+  final ValueNotifier<double> soundLevel = ValueNotifier(0);
+
+  String _accumulated = '';
+  String _session = '';
+  int _sessionSkipWords = 0;
+  void Function(String text)? _onText;
+  void Function(String message)? _onFatal;
+  Timer? _restartTimer;
+  bool? _wasMuted;
+
+  Future<bool> _ensureInit() async {
+    if (_initialized) return true;
+    _initialized = await _speech.initialize(
+      onError: _handleError,
+      onStatus: _handleStatus,
     );
-  }
+    if (_initialized) {
+      try {
+        final locales = await _speech.locales();
+        final ar = locales
+            .where((l) => l.localeId.toLowerCase().startsWith('ar'))
+            .toList();
+        String? pick(String id) {
+          for (final l in ar) {
+            if (l.localeId.replaceAll('-', '_').toLowerCase() == id)
+              return l.localeId;
+          }
+          return null;
+        }
 
-  /// هل اللغة العربية متاحة.
-  Future<bool> isArabicAvailable() async {
-    final locales = await _speech.locales();
-    return locales.any((l) => l.localeId.startsWith('ar'));
-  }
-
-  String _accumulatedText = '';
-  String _lastSessionText = '';
-  void Function(String text)? _userOnResult;
-  bool _continuous = false;
-
-  /// تنظيم النص المنطوق: توحيد المسافات وإزالة تكرار الكلمات المتتالية.
-  static String _organizeSpokenText(String text) {
-    if (text.isEmpty) return text;
-    final words = text.split(RegExp(r'\s+')).where((s) => s.isNotEmpty).toList();
-    if (words.isEmpty) return '';
-    final out = <String>[words.first];
-    for (var i = 1; i < words.length; i++) {
-      if (words[i] != words[i - 1]) out.add(words[i]);
+        _localeId =
+            pick('ar_sa') ??
+            pick('ar_eg') ??
+            pick('ar_jo') ??
+            (ar.isNotEmpty ? ar.first.localeId : 'ar-SA');
+      } catch (_) {
+        _localeId = 'ar-SA';
+      }
     }
-    return out.join(' ');
+    return _initialized;
   }
 
-  /// بدء الاستماع وتجميع النص.
-  /// إذا [continuous] = true يُعاد تشغيل الاستماع تلقائياً عند توقف المحرك (مفيد على أندرويد حيث يتوقف بعد صمت قصير).
-  Future<void> startListening({
-    required void Function(String text) onResult,
-    void Function(String)? onError,
-    bool continuous = true,
+  /// بدء الاستماع. يُستدعى [onText] بالنص الكامل المتراكم مع كل نتيجة.
+  Future<bool> start({
+    required void Function(String text) onText,
+    void Function(String message)? onFatalError,
   }) async {
-    if (_isListening) return;
-    _userOnResult = onResult;
-    _continuous = continuous;
-    _accumulatedText = '';
-    _lastSessionText = '';
-    final inited = await _speech.initialize(
-      onError: (_) {},
-      onStatus: _continuous ? _onStatus : (_) {},
-    );
-    if (!inited) {
-      onError?.call('تعذر تهيئة التعرف على الصوت');
-      return;
+    if (_active) return true;
+    if (!await _ensureInit()) {
+      onFatalError?.call(
+        'التعرف على الكلام غير متاح على هذا الجهاز. ثبّت تطبيق Google أو فعّل خدمة التعرف على الكلام.',
+      );
+      return false;
     }
-    _isListening = true;
+    _speech.statusListener = _handleStatus;
+    _speech.errorListener = _handleError;
+    _onText = onText;
+    _onFatal = onFatalError;
+    _accumulated = '';
+    _session = '';
+    _sessionSkipWords = 0;
+    _active = true;
+    // كتم نغمة بدء/إيقاف التعرف المتكررة في أندرويد.
     try {
+      _wasMuted = await VolumeController.instance.isMuted();
       await VolumeController.instance.setMute(true);
     } catch (_) {}
-    await _doListen();
+    await _listen();
+    return true;
   }
 
-  void _onStatus(String status) {
-    if (status != SpeechToText.doneStatus && status != SpeechToText.notListeningStatus) return;
-    if (!_continuous || !_isListening) return;
-    final toAdd = _organizeSpokenText(_lastSessionText);
-    if (toAdd.isNotEmpty && !_accumulatedText.endsWith(toAdd)) {
-      final combined = (_accumulatedText + ' ' + toAdd).trim();
-      _accumulatedText = _organizeSpokenText(combined);
+  /// مسح النص المتراكم (عند الانتقال لصفحة جديدة) مع الاستمرار في الاستماع.
+  void resetTranscript() {
+    _accumulated = '';
+    _sessionSkipWords = _session.split(_ws).where((w) => w.isNotEmpty).length;
+  }
+
+  Future<void> _listen() async {
+    if (!_active) return;
+    _session = '';
+    _sessionSkipWords = 0;
+    try {
+      await _speech.listen(
+        onResult: _handleResult,
+        localeId: _localeId,
+        listenFor: const Duration(minutes: 10),
+        pauseFor: const Duration(seconds: 30),
+        onSoundLevelChange: (l) => soundLevel.value = l,
+        listenOptions: SpeechListenOptions(
+          partialResults: true,
+          cancelOnError: false,
+          listenMode: ListenMode.dictation,
+          autoPunctuation: false,
+          enableHapticFeedback: false,
+        ),
+      );
+    } catch (_) {
+      _scheduleRestart(const Duration(milliseconds: 600));
     }
-    _lastSessionText = '';
-    Future.microtask(() async {
-      if (!_isListening || !_continuous) return;
-      await _doListen();
+  }
+
+  void _handleResult(SpeechRecognitionResult r) {
+    if (!_active) return;
+    final words = r.recognizedWords
+        .split(_ws)
+        .where((w) => w.isNotEmpty)
+        .toList();
+    final fresh = words.length > _sessionSkipWords
+        ? words.sublist(_sessionSkipWords)
+        : <String>[];
+    _session = words.join(' ');
+    final sessionText = fresh.join(' ');
+    if (r.finalResult) {
+      _accumulated = '$_accumulated $sessionText'.trim();
+      _session = '';
+      _sessionSkipWords = 0;
+      _onText?.call(_accumulated);
+    } else {
+      _onText?.call('$_accumulated $sessionText'.trim());
+    }
+  }
+
+  void _handleStatus(String status) {
+    if (!_active) return;
+    if (status == SpeechToText.doneStatus ||
+        status == SpeechToText.notListeningStatus) {
+      // حفظ النتيجة الجزئية الأخيرة إن لم تصل نتيجة نهائية.
+      if (_session.isNotEmpty) {
+        final words = _session.split(_ws).where((w) => w.isNotEmpty).toList();
+        if (words.length > _sessionSkipWords) {
+          _accumulated =
+              '$_accumulated ${words.sublist(_sessionSkipWords).join(' ')}'
+                  .trim();
+        }
+        _session = '';
+        _sessionSkipWords = 0;
+        _onText?.call(_accumulated);
+      }
+      soundLevel.value = 0;
+      _scheduleRestart(const Duration(milliseconds: 150));
+    }
+  }
+
+  void _handleError(SpeechRecognitionError e) {
+    if (!_active) return;
+    if (e.errorMsg == 'error_permission' ||
+        e.errorMsg == 'error_insufficient_permissions') {
+      _onFatal?.call('صلاحية الميكروفون مرفوضة');
+      stop();
+      return;
+    }
+    if (e.errorMsg == 'error_language_not_supported' ||
+        e.errorMsg == 'error_language_unavailable') {
+      _onFatal?.call(
+        'اللغة العربية غير مثبتة في خدمة التعرف على الكلام. ثبّتها من إعدادات Google ← الصوت.',
+      );
+      stop();
+      return;
+    }
+    // no_match / speech_timeout / busy / client: نعيد المحاولة.
+    _scheduleRestart(
+      Duration(milliseconds: e.errorMsg == 'error_busy' ? 700 : 250),
+    );
+  }
+
+  void _scheduleRestart(Duration delay) {
+    _restartTimer?.cancel();
+    _restartTimer = Timer(delay, () async {
+      if (!_active || _speech.isListening) return;
+      await _listen();
     });
   }
 
-  Future<void> _doListen() async {
-    if (!_isListening) return;
-    await _speech.listen(
-      onResult: (SpeechRecognitionResult result) {
-        _lastSessionText = _organizeSpokenText(result.recognizedWords);
-        final full = _organizeSpokenText((_accumulatedText + ' ' + _lastSessionText).trim());
-        _userOnResult?.call(full);
-      },
-      listenFor: const Duration(minutes: 15),
-      pauseFor: const Duration(minutes: 2),
-      partialResults: true,
-      localeId: 'ar_SA',
-      cancelOnError: false,
-      listenMode: ListenMode.confirmation,
-    );
-  }
-
-  /// إيقاف الاستماع.
-  Future<void> stopListening() async {
-    if (!_isListening) return;
-    _continuous = false;
-    await _speech.stop();
-    try {
-      await VolumeController.instance.setMute(false);
-    } catch (_) {}
-    _isListening = false;
-  }
-
-  /// فحص القراءة: مقارنة النص المنطوق بنص المصحف المتوقع (بكامل الحركات والتجويد).
-  /// النص المتوقع هو نص الآية/الآيات كما في المصحف؛ التطبيع يُستخدم للمقارنة فقط لأن خرج التعرف بدون تشكيل.
-  /// [scoreMethod]: طريقة الاحتساب — صارم (نجاح فقط بلا أخطاء) أو نسبة مئوية.
-  /// [percentageThreshold]: عتبة النسبة 0.0–1.0 عند استخدام [ReadingScoreMethod.percentage] (افتراضي 0.85 = 85%).
-  ReadingCheckResult checkReading(
-    String expectedVerseText,
-    String spokenText, {
-    ReadingScoreMethod scoreMethod = ReadingScoreMethod.strict,
-    double percentageThreshold = 0.85,
-  }) {
-    final expectedNorm = normalizeArabicForComparison(expectedVerseText);
-    final spokenNorm = normalizeArabicForComparison(spokenText);
-    if (spokenNorm.isEmpty) {
-      return ReadingCheckResult(
-        expectedText: expectedVerseText,
-        spokenText: spokenText,
-        errors: [],
-        success: false,
-        errorMessage: 'لم يتم التعرف على أي كلام',
-      );
+  /// إيقاف الاستماع وإرجاع النص النهائي المتراكم.
+  Future<String> stop() async {
+    if (!_active) return _accumulated;
+    _active = false;
+    _restartTimer?.cancel();
+    if (_session.isNotEmpty) {
+      final words = _session.split(_ws).where((w) => w.isNotEmpty).toList();
+      if (words.length > _sessionSkipWords) {
+        _accumulated =
+            '$_accumulated ${words.sublist(_sessionSkipWords).join(' ')}'
+                .trim();
+      }
+      _session = '';
     }
-    final errors = compareReading(expectedNorm, spokenNorm);
-    final totalWords = expectedNorm.split(_wordSplit).where((s) => s.isNotEmpty).length;
-    final missingOrWrong = errors
-        .where((e) =>
-            e.type == ReadingErrorType.missing || e.type == ReadingErrorType.wrong)
-        .length;
-    final correctWords = (totalWords - missingOrWrong).clamp(0, totalWords);
-    final percentage =
-        totalWords > 0 ? correctWords / totalWords : 0.0;
-
-    final success = switch (scoreMethod) {
-      ReadingScoreMethod.strict => errors.isEmpty,
-      ReadingScoreMethod.percentage => percentage >= percentageThreshold.clamp(0.0, 1.0),
-    };
-
-    return ReadingCheckResult(
-      expectedText: expectedVerseText,
-      spokenText: spokenText,
-      errors: errors,
-      success: success,
-      totalWords: totalWords,
-      correctWords: correctWords,
-      percentage: percentage,
-    );
+    try {
+      await _speech.stop();
+    } catch (_) {}
+    soundLevel.value = 0;
+    try {
+      if (_wasMuted != true) await VolumeController.instance.setMute(false);
+    } catch (_) {}
+    _onText = null;
+    _onFatal = null;
+    return _accumulated;
   }
 }

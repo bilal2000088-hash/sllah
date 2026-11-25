@@ -141,5 +141,16 @@
   "settingsAbout": "المعلومات",
   "aboutTitle": "المعلومات",
   "aboutVersion": "الإصدار {version}",
-  "aboutDescription": "أوقات الصلاة، اتجاه القبلة، القرآن، الأذكار والتسبيح. رفيقك الإسلامي."
+  "aboutDescription": "أوقات الصلاة، اتجاه القبلة، القرآن، الأذكار والتسبيح. رفيقك الإسلامي.",
+  "settingsPreAdhan": "تنبيه قبل الأذان",
+  "settingsPreAdhanMinutes": "قبل {minutes} دقيقة",
+  "settingsKahfReminder": "تذكير سورة الكهف يوم الجمعة",
+  "settingsKahfReminderHint": "كل جمعة الساعة 9 صباحاً",
+  "aboutSoundCreditsTitle": "مصادر تسجيلات الأذان",
+  "aboutSoundCredits": "أذان صباح فخري: ملكية عامة (ويكيميديا كومنز).\nأذان عاقب عزيز: رفع Atcovi، رخصة CC BY-SA 4.0 (ويكيميديا كومنز).",
+  "rateDialogTitle": "هل أعجبك مُنادٍ؟",
+  "rateDialogBody": "تقييمك ⭐⭐⭐⭐⭐ على Google Play يساعد غيرك على الوصول إلى التطبيق، والدال على الخير كفاعله.",
+  "rateDialogRate": "قيّم الآن",
+  "rateDialogLater": "لاحقاً",
+  "homeShareTooltip": "شارك التطبيق"
 }

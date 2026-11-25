@@ -465,4 +465,41 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get aboutDescription =>
       'Prayer times, Qibla direction, Quran, Adhkar & Tasbeeh. Your Islamic companion.';
+
+  @override
+  String get settingsPreAdhan => 'Alert before adhan';
+
+  @override
+  String settingsPreAdhanMinutes(int minutes) {
+    return '$minutes min before';
+  }
+
+  @override
+  String get settingsKahfReminder => 'Friday Surah Al-Kahf reminder';
+
+  @override
+  String get settingsKahfReminderHint => 'Every Friday at 9:00 AM';
+
+  @override
+  String get aboutSoundCreditsTitle => 'Adhan recording credits';
+
+  @override
+  String get aboutSoundCredits =>
+      'Sabah Fakhri adhan: public domain (Wikimedia Commons).\nAaqib Azeez adhan: uploaded by Atcovi, CC BY-SA 4.0 (Wikimedia Commons).';
+
+  @override
+  String get rateDialogTitle => 'Enjoying Munadi?';
+
+  @override
+  String get rateDialogBody =>
+      'A 5-star rating on Google Play helps others find the app. Thank you!';
+
+  @override
+  String get rateDialogRate => 'Rate now';
+
+  @override
+  String get rateDialogLater => 'Later';
+
+  @override
+  String get homeShareTooltip => 'Share the app';
 }

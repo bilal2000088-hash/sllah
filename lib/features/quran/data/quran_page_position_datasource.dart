@@ -23,6 +23,20 @@ class QuranPagePositionDatasource {
     }
   }
 
+  /// آخر سورة وصفحة قُرئت (لزر «متابعة القراءة»).
+  ({int surah, int page})? get lastPosition {
+    final json = _prefs.getString(_key);
+    if (json == null || json.isEmpty) return null;
+    try {
+      final map = jsonDecode(json) as Map<String, dynamic>;
+      final surah = (map['surah'] as num?)?.toInt();
+      if (surah == null || surah < 1 || surah > 114) return null;
+      return (surah: surah, page: (map['page'] as num?)?.toInt() ?? 0);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// يحفظ رقم السورة ورقم الصفحة الحالية (0-based).
   Future<void> savePosition(int surahNumber, int pageIndex) async {
     await _prefs.setString(

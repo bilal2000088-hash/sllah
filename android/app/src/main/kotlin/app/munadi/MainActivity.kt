@@ -34,6 +34,7 @@ class MainActivity : FlutterActivity() {
         private const val TAG = "MainActivity"
         private const val REQUEST_CODE_POST_NOTIFICATIONS = 3300
         private const val CHANNEL_ADHAN = "app.munadi/adhan"
+        private const val CHANNEL_SOUND = "app.munadi/sound"
         /** معرف القناة الافتراضية (يُستخدم أيضاً في Flutter و AdhanReceiver) */
         internal const val DEFAULT_CHANNEL_ID = "adhan_makkah"
         internal const val DEFAULT_CHANNEL_NAME = "الأذان"
@@ -43,8 +44,12 @@ class MainActivity : FlutterActivity() {
         const val CHANNEL_ID_NEXT_PRAYER = "next_prayer"
         /** إجراء من إشعار الأذان: فتح التطبيق وتحديث الموقع وإعادة جدولة الأذان */
         const val EXTRA_ACTION_UPDATE_LOCATION = "update_location"
+        /** فتح سورة محددة عند الضغط على إشعار (مثل تذكير الكهف). */
+        const val EXTRA_OPEN_SURAH = "open_surah"
+        /** مفتاح Flutter SharedPreferences (البادئة flutter. يضيفها المكوّن الإضافي تلقائياً). */
+        private const val PREF_PENDING_OPEN_SURAH = "flutter.pending_open_surah"
         /** مفتاح يُحفظ في Flutter SharedPreferences ليقوم Flutter بتحديث الموقع عند العودة */
-        private const val PREF_PENDING_LOCATION_UPDATE = "pending_location_update"
+        private const val PREF_PENDING_LOCATION_UPDATE = "flutter.pending_location_update"
         private const val FLUTTER_PREFS_NAME = "FlutterSharedPreferences"
 
         /** إشعار دائم يعرض الصلاة التالية (بدون تشغيل صوت الأذان). */
@@ -120,6 +125,18 @@ class MainActivity : FlutterActivity() {
                         result.success(false)
                     }
                 }
+                "getLocalTimeZone" -> {
+                    result.success(java.util.TimeZone.getDefault().id)
+                }
+                "clearAdhanSchedule" -> {
+                    AdhanAlarmScheduler.clearAll(applicationContext)
+                    result.success(true)
+                }
+                "saveAndScheduleReminders" -> {
+                    val json = call.argument<String>("schedule") ?: "[]"
+                    ReminderScheduler.saveAndApply(applicationContext, json)
+                    result.success(true)
+                }
                 "saveAndScheduleAdhkar" -> {
                     val json = call.argument<String>("schedule")
                     if (json != null) {
@@ -132,6 +149,74 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        val soundChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL_SOUND)
+        soundChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "playRaw" -> {
+                    val name = call.argument<String>("name").orEmpty()
+                    val volume = (call.argument<Number>("volume"))?.toFloat()?.coerceIn(0f, 1f) ?: 1f
+                    result.success(playPreview(name, volume, soundChannel))
+                }
+                "setVolume" -> {
+                    val volume = (call.argument<Number>("volume"))?.toFloat()?.coerceIn(0f, 1f) ?: 1f
+                    try { previewPlayer?.setVolume(volume, volume) } catch (_: Exception) { }
+                    result.success(true)
+                }
+                "stop" -> {
+                    releasePreview()
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    /** مشغّل معاينة الأصوات من res/raw (نسخة واحدة من الملفات بدل تكرارها في Flutter assets). */
+    private var previewPlayer: android.media.MediaPlayer? = null
+
+    private fun playPreview(name: String, volume: Float, channel: MethodChannel): Boolean {
+        releasePreview()
+        val resId = resources.getIdentifier(name, "raw", packageName)
+        if (resId == 0) return false
+        return try {
+            val player = android.media.MediaPlayer()
+            player.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            resources.openRawResourceFd(resId).use { afd ->
+                player.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+            }
+            player.setVolume(volume, volume)
+            player.setOnCompletionListener {
+                if (previewPlayer === it) {
+                    releasePreview()
+                    channel.invokeMethod("completed", name)
+                }
+            }
+            player.prepare()
+            player.start()
+            previewPlayer = player
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "playPreview failed for $name", e)
+            releasePreview()
+            false
+        }
+    }
+
+    private fun releasePreview() {
+        val p = previewPlayer ?: return
+        previewPlayer = null
+        try { if (p.isPlaying) p.stop() } catch (_: Exception) { }
+        try { p.release() } catch (_: Exception) { }
+    }
+
+    override fun onDestroy() {
+        releasePreview()
+        super.onDestroy()
     }
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
@@ -140,6 +225,7 @@ class MainActivity : FlutterActivity() {
         createDefaultNotificationChannel()
         createAdhkarNotificationChannel()
         createNextPrayerChannel()
+        ReminderScheduler.ensureChannel(applicationContext)
         window.decorView.post { buildNotificationPermissionRequest() }
     }
 
@@ -158,6 +244,14 @@ class MainActivity : FlutterActivity() {
                 .putBoolean(PREF_PENDING_LOCATION_UPDATE, true)
                 .apply()
         }
+        val surah = intent?.getIntExtra(EXTRA_OPEN_SURAH, 0) ?: 0
+        if (surah > 0) {
+            intent?.removeExtra(EXTRA_OPEN_SURAH)
+            applicationContext.getSharedPreferences(FLUTTER_PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putLong(PREF_PENDING_OPEN_SURAH, surah.toLong())
+                .apply()
+        }
     }
 
     /** حفظ جدولة الأذان في الكاش وتعيين المنبهات وتسجيل WorkManager وإظهار إشعار «الصلاة التالية» الدائم. */
@@ -168,130 +262,10 @@ class MainActivity : FlutterActivity() {
             .putBoolean(AdhanRescheduleWorker.KEY_TIME_FORMAT_24, timeFormat24)
             .putFloat(AdhanRescheduleWorker.KEY_ADHAN_VOLUME, volume)
             .apply()
-        applyScheduleFromJson(json)
+        AdhanAlarmScheduler.applyFromJson(applicationContext, json)
         AdhanRescheduleWorker.registerPeriodic(applicationContext)
         // لا نظهر إشعار "الصلاة التالية" من الجدولة مباشرة.
         // سيظهر مرة واحدة بعد كل صلاة عبر AdhanReceiver.
-    }
-
-    private fun applyScheduleFromJson(json: String) {
-        try {
-            val array = JSONArray(json)
-            val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            val now = System.currentTimeMillis()
-            for (i in 0 until array.length()) {
-                val obj = array.getJSONObject(i)
-                val id = obj.getInt("id")
-                cancelAdhanAlarm(id)
-            }
-            var setCount = 0
-            for (i in 0 until array.length()) {
-                val obj = array.getJSONObject(i)
-                val id = obj.getInt("id")
-                val epochMs = obj.getLong("epochMs")
-                if (epochMs <= now) continue
-                val title = obj.optString("title", "أذان")
-                val body = obj.optString("body", "حان وقت الصلاة")
-                val channelId = obj.optString("channelId", DEFAULT_CHANNEL_ID)
-                val locationName = obj.optString("locationName", "").takeIf { it.isNotBlank() }
-                val nextEpoch = obj.optLong("nextPrayerEpochMs", 0L)
-                val nextLine = obj.optString("nextPrayerLine", "").takeIf { it.isNotBlank() }
-                val nextName = obj.optString("nextPrayerNameAr", "").takeIf { it.isNotBlank() }
-                val nextTime = obj.optString("nextPrayerTime", "").takeIf { it.isNotBlank() }
-                setAdhanAlarm(
-                    alarmManager,
-                    id,
-                    epochMs,
-                    title,
-                    body,
-                    channelId,
-                    locationName,
-                    nextEpoch,
-                    nextLine,
-                    nextName,
-                    nextTime
-                )
-                setCount++
-            }
-            Log.d(TAG, "Adhan alarms set: $setCount (from ${array.length()} in schedule)")
-        } catch (e: Exception) {
-            Log.e(TAG, "applyScheduleFromJson failed", e)
-        }
-    }
-
-    private fun cancelAdhanAlarm(id: Int) {
-        val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        for (requestCode in listOf(AdhanReceiver.REQUEST_CODE_BASE + id, AdhanReceiver.REQUEST_CODE_BASE + id + AdhanReceiver.REQUEST_CODE_BACKUP_OFFSET)) {
-            val intent = Intent(this, AdhanReceiver::class.java).apply { action = AdhanReceiver.ACTION_ADHAN_ALARM }
-            val pending = PendingIntent.getBroadcast(
-                this, requestCode, intent,
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE
-            )
-            pending?.let { alarmManager.cancel(it) }
-        }
-    }
-
-    private fun setAdhanAlarm(
-        alarmManager: AlarmManager,
-        id: Int,
-        epochMs: Long,
-        title: String,
-        body: String,
-        channelId: String,
-        locationName: String? = null,
-        nextPrayerEpochMs: Long = 0L,
-        nextPrayerLine: String? = null,
-        nextPrayerNameAr: String? = null,
-        nextPrayerTime: String? = null
-    ) {
-        val intent = Intent(this, AdhanReceiver::class.java).apply {
-            setPackage(packageName)
-            action = AdhanReceiver.ACTION_ADHAN_ALARM
-            putExtra(AdhanReceiver.EXTRA_ID, id)
-            putExtra(AdhanReceiver.EXTRA_TITLE, title)
-            putExtra(AdhanReceiver.EXTRA_BODY, body)
-            putExtra(AdhanReceiver.EXTRA_CHANNEL_ID, channelId)
-            locationName?.let { putExtra(AdhanReceiver.EXTRA_LOCATION_NAME, it) }
-            if (nextPrayerEpochMs > 0L) {
-                putExtra(AdhanReceiver.EXTRA_NEXT_PRAYER_EPOCH_MS, nextPrayerEpochMs)
-                nextPrayerLine?.takeIf { it.isNotEmpty() }?.let { putExtra(AdhanReceiver.EXTRA_NEXT_PRAYER_LINE, it) }
-                if (nextPrayerNameAr != null && nextPrayerTime != null) {
-                    putExtra(AdhanReceiver.EXTRA_NEXT_PRAYER_NAME_AR, nextPrayerNameAr)
-                    putExtra(AdhanReceiver.EXTRA_NEXT_PRAYER_TIME, nextPrayerTime)
-                }
-            }
-        }
-        val pending = PendingIntent.getBroadcast(
-            this, AdhanReceiver.REQUEST_CODE_BASE + id, intent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (alarmManager.canScheduleExactAlarms()) {
-                alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(epochMs, pending), pending)
-            } else {
-                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, epochMs, pending)
-            }
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(epochMs, pending), pending)
-        } else {
-            alarmManager.setExact(AlarmManager.RTC_WAKEUP, epochMs, pending)
-        }
-        val backupMs = epochMs + 60_000L
-        val backupPending = PendingIntent.getBroadcast(
-            this, AdhanReceiver.REQUEST_CODE_BASE + id + AdhanReceiver.REQUEST_CODE_BACKUP_OFFSET, intent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (alarmManager.canScheduleExactAlarms()) {
-                alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(backupMs, backupPending), backupPending)
-            } else {
-                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, backupMs, backupPending)
-            }
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(backupMs, backupPending), backupPending)
-        } else {
-            alarmManager.setExact(AlarmManager.RTC_WAKEUP, backupMs, backupPending)
-        }
     }
 
     /** حفظ جدولة الأذكار وتعيين المنبهات. */

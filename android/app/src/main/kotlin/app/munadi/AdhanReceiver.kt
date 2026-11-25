@@ -25,13 +25,14 @@ class AdhanReceiver : BroadcastReceiver() {
         // نضع علمًا في SharedPreferences.
         try {
             val prefs = context.applicationContext.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-            prefs.edit().putBoolean("pending_location_update", true).apply()
+            prefs.edit().putBoolean("flutter.pending_location_update", true).apply()
         } catch (_: Exception) { }
 
         val id = intent.getIntExtra(EXTRA_ID, 0)
         val title = intent.getStringExtra(EXTRA_TITLE) ?: "أذان"
         var body = intent.getStringExtra(EXTRA_BODY) ?: "حان وقت الصلاة"
         val channelId = intent.getStringExtra(EXTRA_CHANNEL_ID) ?: MainActivity.DEFAULT_CHANNEL_ID
+        val soundRaw = intent.getStringExtra(EXTRA_SOUND_RAW)
         val locationName = intent.getStringExtra(EXTRA_LOCATION_NAME)
         val nextPrayerEpochMs = intent.getLongExtra(EXTRA_NEXT_PRAYER_EPOCH_MS, 0L)
         val nextPrayerLine = intent.getStringExtra(EXTRA_NEXT_PRAYER_LINE)
@@ -76,6 +77,7 @@ class AdhanReceiver : BroadcastReceiver() {
                 putExtra(EXTRA_TITLE, title)
                 putExtra(EXTRA_BODY, body)
                 putExtra(EXTRA_CHANNEL_ID, channelId)
+                soundRaw?.let { putExtra(EXTRA_SOUND_RAW, it) }
                 putExtra(EXTRA_NEXT_PRAYER_EPOCH_MS, nextPrayerEpochMs)
                 nextPrayerLine?.let { putExtra(EXTRA_NEXT_PRAYER_LINE, it) }
                 nextPrayerNameAr?.let { putExtra(EXTRA_NEXT_PRAYER_NAME_AR, it) }
@@ -87,6 +89,8 @@ class AdhanReceiver : BroadcastReceiver() {
                 appContext.startService(serviceIntent)
             }
             Log.d(TAG, "AdhanPlaybackService started: id=$id title=$title")
+            // تحريك نافذة المنبهات من الجدول السنوي المحفوظ (جدولة دائمة دون فتح التطبيق).
+            Thread { AdhanAlarmScheduler.reapplySaved(appContext) }.start()
         } catch (e: SecurityException) {
             Log.e(TAG, "AdhanReceiver: failed to start adhan service", e)
         }
@@ -100,13 +104,15 @@ class AdhanReceiver : BroadcastReceiver() {
                 setPackage(context.packageName)
                 action = ACTION_ADHAN_ALARM
             }
-            val pending = PendingIntent.getBroadcast(
-                context,
-                REQUEST_CODE_BASE + id + REQUEST_CODE_BACKUP_OFFSET,
-                intent,
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE
-            )
-            pending?.let { alarmManager.cancel(it) }
+            for (offset in listOf(AdhanAlarmScheduler.BACKUP_OFFSET, REQUEST_CODE_BACKUP_OFFSET)) {
+                val pending = PendingIntent.getBroadcast(
+                    context,
+                    REQUEST_CODE_BASE + AdhanAlarmScheduler.slot(id) + offset,
+                    intent,
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE
+                )
+                pending?.let { alarmManager.cancel(it) }
+            }
         } catch (_: Exception) { }
     }
 
@@ -148,13 +154,14 @@ class AdhanReceiver : BroadcastReceiver() {
         const val EXTRA_TITLE = "adhan_title"
         const val EXTRA_BODY = "adhan_body"
         const val EXTRA_CHANNEL_ID = "adhan_channel_id"
+        const val EXTRA_SOUND_RAW = "adhan_sound_raw"
         const val EXTRA_LOCATION_NAME = "location_name"
         const val EXTRA_NEXT_PRAYER_EPOCH_MS = "next_prayer_epoch_ms"
         const val EXTRA_NEXT_PRAYER_LINE = "next_prayer_line"
         const val EXTRA_NEXT_PRAYER_NAME_AR = "next_prayer_name_ar"
         const val EXTRA_NEXT_PRAYER_TIME = "next_prayer_time"
         const val REQUEST_CODE_BASE = 1000
-        /** مكمّل رقم الطلب للمنبه الاحتياطي (بعد دقيقة واحدة) لزيادة الموثوقية */
+        /** إزاحة قديمة للمنبه الاحتياطي — تُستخدم للتنظيف فقط. القيمة الحالية في AdhanAlarmScheduler.BACKUP_OFFSET */
         const val REQUEST_CODE_BACKUP_OFFSET = 50
     }
 }

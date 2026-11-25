@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hijri_date/hijri.dart';
 import 'package:intl/intl.dart';
+import '../../../../core/utils/device_timezone.dart';
 import '../../../../shared/providers/shared_preferences_provider.dart';
 import '../../../../shared/providers/location_provider.dart';
 import '../../../adhkar/domain/entities/dhikr_category.dart';
@@ -57,19 +58,29 @@ String _formatRemainingTimeAr(Duration d) {
   return 'يتبقى $hours ساعة و $minutes دقيقة';
 }
 
-/// عند توفّر الموقع وأوقات الصلاة والمؤذن المختار، يجدول إشعارات الأذان والأذكار لتعمل بعد إغلاق التطبيق.
+/// عند توفّر الموقع وأوقات الصلاة والمؤذن المختار، يجدول إشعارات الأذان (لشهر على الأقل) والأذكار لتعمل بعد إغلاق التطبيق.
+/// يُعاد الحساب تلقائياً عند فتح التطبيق أو العودة إليه.
 /// يحترم تفعيل/إيقاف الإشعارات وصوت الإشعارات من الإعدادات.
 /// إشعار الأذان يعرض الوقت المتبقي، الصلاة القادمة، التاريخ الهجري وزر إيقاف الأذان. عند وقت الصلاة يُشغّل صوت الأذان.
 final notificationScheduleProvider = FutureProvider<void>((ref) async {
   final adhanEnabled = ref.watch(adhanNotificationsEnabledProvider);
   final adhkarEnabled = ref.watch(adhkarNotificationsEnabledProvider);
+  final preAdhanMinutes = ref.watch(preAdhanMinutesProvider);
+  final kahfReminderEnabled = ref.watch(kahfReminderProvider);
   if (!adhanEnabled && !adhkarEnabled) {
     await NotificationService.instance.cancelAll();
+    await NotificationService.clearAdhanViaNative();
+    await NotificationService.scheduleRemindersViaNative(
+      prayers: const [],
+      timeZoneId: null,
+      preAdhanMinutes: 0,
+      kahfEnabled: false,
+    );
     return;
   }
 
   // حتى لو الموقع null (مثلاً المستخدم منع الموقع)، نجدول الإشعارات باستخدام موقع افتراضي (المستودع يستخدم الكاش أو مكة)
-  final location = await ref.watch(locationProvider.future);
+  final location = await ref.watch(effectiveLocationProvider.future);
   final villageName = await ref.watch(locationVillageNameProvider.future);
 
   final soundEnabled = ref.watch(soundEnabledProvider);
@@ -81,7 +92,6 @@ final notificationScheduleProvider = FutureProvider<void>((ref) async {
       : null;
 
   final today = await ref.watch(prayerTimesForTodayProvider.future);
-  final tomorrow = await ref.watch(prayerTimesTomorrowProvider.future);
 
   final use24 = ref.watch(timeFormat24Provider);
   final localeCode = ref.watch(localeCodeProvider);
@@ -101,7 +111,6 @@ final notificationScheduleProvider = FutureProvider<void>((ref) async {
     String? remainingTimeStr,
   })> toRich(
     List<({String name, String nameAr, DateTime time})> list,
-    List<({String name, String nameAr, DateTime time})>? nextList,
   ) {
     final result = <({
       String name,
@@ -117,9 +126,6 @@ final notificationScheduleProvider = FutureProvider<void>((ref) async {
       if (i + 1 < list.length) {
         final next = list[i + 1];
         nextPrayerLine = '${next.nameAr} ${timeFormat.format(next.time)}';
-      } else if (nextList != null && nextList.isNotEmpty) {
-        final next = nextList.first;
-        nextPrayerLine = '${next.nameAr} (غداً) ${timeFormat.format(next.time)}';
       }
       final hijri = HijriDate.fromDate(p.time);
       final hijriDateStr = '${hijri.toFormat('dd MMMM yyyy')} هـ';
@@ -138,6 +144,20 @@ final notificationScheduleProvider = FutureProvider<void>((ref) async {
     return result;
   }
 
+  final repo = ref.watch(prayerTimesRepositoryProvider);
+  final monthTimes = await repo.getPrayerTimesRange(
+    now,
+    NotificationService.adhanScheduleDays,
+    location,
+  );
+  final allPrayers = monthTimes
+      .expand((day) => day.prayers)
+      .map((p) => (
+            name: p.type.displayName,
+            nameAr: p.type.displayNameAr,
+            time: p.time,
+          ))
+      .toList();
   final todayPrayers = today.prayers
       .map((p) => (
             name: p.type.displayName,
@@ -145,21 +165,12 @@ final notificationScheduleProvider = FutureProvider<void>((ref) async {
             time: p.time,
           ))
       .toList();
-  final tomorrowPrayers = tomorrow.prayers
-      .map((p) => (
-            name: p.type.displayName,
-            nameAr: p.type.displayNameAr,
-            time: p.time,
-          ))
-      .toList();
 
-  final todayRich = toRich(todayPrayers, tomorrowPrayers);
-  // نحتاج كل صلوات الغد حتى يظهر إشعار «الصلاة التالية» بشكل صحيح
-  // بعد صلوات الغد (خصوصاً بعد صلاة الفجر عند بداية اليوم الجديد).
-  final tomorrowRich = tomorrowPrayers.isNotEmpty ? toRich(tomorrowPrayers, null) : null;
+  final todayRich = toRich(todayPrayers);
+  final upcomingRich = toRich(allPrayers);
 
   // عند عدم وجود موقع نستخدم منطقة زمنية افتراضية (مكة) لأن المستودع يعيد أوقاتاً محسوبة للموقع الافتراضي/المخزن
-  final timeZoneId = location?.timeZoneId ?? 'Asia/Riyadh';
+  final timeZoneId = location?.timeZoneId ?? await DeviceTimeZone.resolve();
 
   // تحميل نصوص الأذكار لعرضها في جسم إشعارات الأذكار
   List<DhikrCategory> categories = [];
@@ -175,7 +186,7 @@ final notificationScheduleProvider = FutureProvider<void>((ref) async {
   await NotificationService.scheduleAllFromPrayerTimes(
     todayPrayers: todayRich,
     sunriseToday: today.sunrise,
-    tomorrowPrayers: tomorrowRich,
+    upcomingPrayerTimes: upcomingRich,
     timeZoneId: timeZoneId,
     locationName: villageName,
     adhanChannelId: adhanChannelId,
@@ -195,5 +206,7 @@ final notificationScheduleProvider = FutureProvider<void>((ref) async {
     customReminderHour: adhkarPref.customReminderHour,
     customReminderMinute: adhkarPref.customReminderMinute,
     volume: volume,
+    preAdhanMinutes: preAdhanMinutes,
+    kahfReminderEnabled: kahfReminderEnabled,
   );
 });

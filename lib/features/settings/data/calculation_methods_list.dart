@@ -20,8 +20,13 @@ const List<CalculationMethodItem> calculationMethodsList = [
   ),
   CalculationMethodItem(
     id: 'jordan',
-    nameAr: 'الأردن',
-    nameEn: 'Jordan',
+    nameAr: 'الأردن (عام)',
+    nameEn: 'Jordan (General)',
+  ),
+  CalculationMethodItem(
+    id: 'jordanAwqaf',
+    nameAr: 'الأردن - وزارة الأوقاف والشؤون والمقدسات الإسلامية',
+    nameEn: 'Jordan - Ministry of Awqaf',
   ),
   CalculationMethodItem(
     id: 'muslimWorldLeague',
@@ -87,6 +92,21 @@ const List<CalculationMethodItem> calculationMethodsList = [
     id: 'morocco',
     nameAr: 'المغرب',
     nameEn: 'Morocco',
+  ),
+  CalculationMethodItem(
+    id: 'algeria',
+    nameAr: 'الجزائر - وزارة الشؤون الدينية',
+    nameEn: 'Algeria',
+  ),
+  CalculationMethodItem(
+    id: 'tunisia',
+    nameAr: 'تونس',
+    nameEn: 'Tunisia',
+  ),
+  CalculationMethodItem(
+    id: 'oman',
+    nameAr: 'سلطنة عُمان',
+    nameEn: 'Oman',
   ),
   CalculationMethodItem(
     id: 'other',

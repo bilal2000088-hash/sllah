@@ -16,6 +16,7 @@ import '../../../notifications/domain/muezzin.dart';
 import '../../../notifications/presentation/providers/muezzin_provider.dart';
 import '../../../notifications/presentation/providers/notification_schedule_provider.dart';
 import '../../../prayer_times/presentation/providers/prayer_times_provider.dart';
+import '../../data/app_settings_repository.dart';
 import '../../data/calculation_methods_list.dart';
 import '../providers/settings_provider.dart';
 import 'about_screen.dart';
@@ -45,6 +46,8 @@ class SettingsScreen extends ConsumerWidget {
     final localeCode = ref.watch(localeCodeProvider);
     final timeFormat24 = ref.watch(timeFormat24Provider);
     final calculationMethodId = ref.watch(calculationMethodIdProvider);
+    final preAdhanMinutes = ref.watch(preAdhanMinutesProvider);
+    final kahfReminder = ref.watch(kahfReminderProvider);
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
 
     String themeModeSubtitle() {
@@ -110,7 +113,6 @@ class SettingsScreen extends ConsumerWidget {
                     await ref.read(soundEnabledProvider.notifier).setEnabled(v);
                     ref.invalidate(notificationScheduleProvider);
                   },
-                  activeColor: AppColors.primary,
                 ),
                 onTap: () async {
                   await ref.read(soundEnabledProvider.notifier).setEnabled(!soundEnabled);
@@ -259,7 +261,6 @@ class SettingsScreen extends ConsumerWidget {
                     await ref.read(adhanNotificationsEnabledProvider.notifier).setEnabled(v);
                     ref.invalidate(notificationScheduleProvider);
                   },
-                  activeColor: AppColors.primary,
                 ),
                 onTap: () async {
                   await ref.read(adhanNotificationsEnabledProvider.notifier).setEnabled(!adhanNotificationsEnabled);
@@ -277,10 +278,62 @@ class SettingsScreen extends ConsumerWidget {
                     await ref.read(adhkarNotificationsEnabledProvider.notifier).setEnabled(v);
                     ref.invalidate(notificationScheduleProvider);
                   },
-                  activeColor: AppColors.primary,
                 ),
                 onTap: () async {
                   await ref.read(adhkarNotificationsEnabledProvider.notifier).setEnabled(!adhkarNotificationsEnabled);
+                  ref.invalidate(notificationScheduleProvider);
+                },
+              ),
+              _SettingsTile(
+                icon: Icons.alarm_rounded,
+                iconColor: AppColors.accent,
+                title: l10n.settingsPreAdhan,
+                subtitle: preAdhanMinutes == 0
+                    ? l10n.settingsOff
+                    : l10n.settingsPreAdhanMinutes(preAdhanMinutes),
+                trailing: Icons.arrow_forward_ios_rounded,
+                onTap: () async {
+                  final picked = await showModalBottomSheet<int>(
+                    context: context,
+                    showDragHandle: true,
+                    builder: (sheetContext) => SafeArea(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (final m in AppSettingsRepository.preAdhanOptions)
+                            ListTile(
+                              leading: Icon(
+                                m == preAdhanMinutes
+                                    ? Icons.radio_button_checked_rounded
+                                    : Icons.radio_button_unchecked_rounded,
+                                color: AppColors.primary,
+                              ),
+                              title: Text(m == 0 ? l10n.settingsOff : l10n.settingsPreAdhanMinutes(m)),
+                              onTap: () => Navigator.of(sheetContext).pop(m),
+                            ),
+                        ],
+                      ),
+                    ),
+                  );
+                  if (picked == null || picked == preAdhanMinutes) return;
+                  await ref.read(preAdhanMinutesProvider.notifier).setMinutes(picked);
+                  ref.invalidate(notificationScheduleProvider);
+                },
+              ),
+              _SettingsTile(
+                icon: Icons.auto_stories_rounded,
+                iconColor: AppColors.primary,
+                title: l10n.settingsKahfReminder,
+                subtitle: kahfReminder ? l10n.settingsKahfReminderHint : l10n.settingsOff,
+                trailingWidget: Switch(
+                  value: kahfReminder,
+                  onChanged: (v) async {
+                    await ref.read(kahfReminderProvider.notifier).setEnabled(v);
+                    ref.invalidate(notificationScheduleProvider);
+                  },
+                ),
+                onTap: () async {
+                  await ref.read(kahfReminderProvider.notifier).setEnabled(!kahfReminder);
                   ref.invalidate(notificationScheduleProvider);
                 },
               ),

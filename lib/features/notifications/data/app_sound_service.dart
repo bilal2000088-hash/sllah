@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/services.dart';
 import '../domain/adhkar_sound.dart';
 import '../domain/muezzin.dart';
 
@@ -7,16 +7,20 @@ import '../domain/muezzin.dart';
 String adhanSourceId(String muezzinId) => 'adhan:$muezzinId';
 String adhkarSourceId(String soundId) => 'adhkar:$soundId';
 
-/// تشغيل أصوات الأذان والأذكار من الـ assets داخل التطبيق.
-/// يدعم أكثر من مؤذن عبر [playAdhanForMuezzin] وصوت تذكير الأذكار عبر [playAdhkarSound].
+/// معاينة أصوات الأذان والأذكار داخل التطبيق.
+///
+/// يُشغَّل الصوت أصلياً من `res/raw` في الأندرويد (نفس الملفات التي تستخدمها
+/// إشعارات الأذان)، فلا حاجة لنسخة ثانية في Flutter assets، وهذا يقلّص حجم التطبيق.
 class AppSoundService {
   AppSoundService._() {
-    _player.onPlayerComplete.listen((_) => _setPlayState(false, null));
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'completed') _setPlayState(false, null);
+    });
   }
 
   static final AppSoundService instance = AppSoundService._();
 
-  final AudioPlayer _player = AudioPlayer();
+  static const MethodChannel _channel = MethodChannel('app.munadi/sound');
 
   /// الحالة الحالية للتشغيل: (يعمل التشغيل، معرف المصدر مثل adhan:makkah أو adhkar:default).
   /// استخدم [ValueListenableBuilder] لربط أيقونة التشغيل/الإيقاف به.
@@ -27,42 +31,37 @@ class AppSoundService {
     playState.value = (isPlaying: isPlaying, sourceId: sourceId);
   }
 
-  /// مسار الـ asset كما يتوقعه AssetSource (بدون بادئة assets/ إن وُجدت).
-  static String _pathForAssetSource(String path) {
-    if (path.startsWith('assets/')) return path.replaceFirst('assets/', '');
-    return path;
-  }
-
   /// تشغيل صوت الأذان للمؤذن المختار. [volume] 0.0–1.0 (افتراضي 1.0).
   Future<void> playAdhanForMuezzin(String muezzinId, {double volume = 1.0}) async {
     if (Muezzins.isSilent(muezzinId)) return;
     final m = Muezzins.getById(muezzinId);
-    _setPlayState(true, adhanSourceId(muezzinId));
-    return _play(m.assetPath, volume: volume);
+    return _play(m.rawResource, adhanSourceId(muezzinId), volume);
   }
 
   /// تشغيل صوت تذكير الأذكار المختار. [volume] 0.0–1.0 (افتراضي 1.0).
   Future<void> playAdhkarSound(String soundId, {double volume = 1.0}) async {
     if (AdhkarSounds.isSilent(soundId)) return;
     final s = AdhkarSounds.getById(soundId);
-    _setPlayState(true, adhkarSourceId(soundId));
-    return _play(s.assetPath, volume: volume);
+    return _play(s.rawResource, adhkarSourceId(soundId), volume);
   }
 
   /// تشغيل صوت تذكير الأذكار الافتراضي (للأذكار داخل التطبيق).
   Future<void> playAdhkarReminder({double volume = 1.0}) =>
       playAdhkarSound(AdhkarSounds.defaultId, volume: volume);
 
-  Future<void> _play(String assetPath, {double volume = 1.0}) async {
+  Future<void> _play(String rawName, String sourceId, double volume) async {
+    if (rawName.isEmpty) return;
+    _setPlayState(true, sourceId);
     try {
-      await _player.stop();
-      final sourcePath = _pathForAssetSource(assetPath);
-      await _player.play(AssetSource(sourcePath));
-      await _player.setVolume(volume.clamp(0.0, 1.0));
+      final ok = await _channel.invokeMethod<bool>('playRaw', {
+        'name': rawName,
+        'volume': volume.clamp(0.0, 1.0),
+      });
+      if (ok != true) _setPlayState(false, null);
     } catch (e, st) {
       _setPlayState(false, null);
       if (kDebugMode) {
-        debugPrint('AppSoundService: failed to play $assetPath: $e');
+        debugPrint('AppSoundService: failed to play $rawName: $e');
         debugPrintStack(stackTrace: st);
       }
     }
@@ -72,7 +71,7 @@ class AppSoundService {
   /// مفيد لمزامنة سلايدر الصوت مع معاينة الأذان/الأذكار.
   Future<void> setPlaybackVolume(double volume) async {
     try {
-      await _player.setVolume(volume.clamp(0.0, 1.0));
+      await _channel.invokeMethod('setVolume', {'volume': volume.clamp(0.0, 1.0)});
     } catch (_) {
       // تجاهل أي أخطاء في حالة عدم جاهزية المشغل
     }
@@ -81,7 +80,9 @@ class AppSoundService {
   /// إيقاف التشغيل الحالي.
   Future<void> stop() async {
     _setPlayState(false, null);
-    await _player.stop();
+    try {
+      await _channel.invokeMethod('stop');
+    } catch (_) {}
   }
 
   /// يعيد true إذا كان المصدر [sourceId] هو الذي يُشغّل حالياً.
@@ -90,5 +91,5 @@ class AppSoundService {
     return state.isPlaying && state.sourceId == sourceId;
   }
 
-  void dispose() => _player.dispose();
+  void dispose() => stop();
 }

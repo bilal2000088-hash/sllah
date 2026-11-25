@@ -1,294 +1,358 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:share_plus/share_plus.dart';
+import '../../../../core/constants/app_constants.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../shared/providers/location_provider.dart';
 import '../../../../shared/widgets/shimmer_loading.dart';
 import '../../../adhkar/presentation/screens/adhkar_screen.dart';
 import '../../../notifications/presentation/providers/notification_schedule_provider.dart';
+import '../../../settings/data/calculation_methods_list.dart';
+import '../../../settings/presentation/screens/calculation_method_screen.dart';
 import '../providers/prayer_times_provider.dart';
 import '../widgets/countdown_loading_skeleton.dart';
 import '../widgets/next_prayer_countdown.dart';
 import '../widgets/prayer_timetable_card.dart';
+import '../widgets/prayer_visuals.dart';
+import 'prayer_schedule_screen.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
     final prayerTimesAsync = ref.watch(prayerTimesForTodayProvider);
     final currentNextAsync = ref.watch(currentAndNextPrayerProvider);
+    final locationAsync = ref.watch(locationProvider);
     ref.watch(notificationScheduleProvider);
 
+    Future<void> refresh() async {
+      ref.invalidate(locationProvider);
+      ref.invalidate(notificationScheduleProvider);
+      await ref.read(prayerTimesForTodayProvider.future);
+    }
+
     return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
-      body: RefreshIndicator(
-        onRefresh: () async {
-          ref.invalidate(locationProvider);
-          ref.invalidate(prayerTimesForTodayProvider);
-          ref.invalidate(prayerTimesTomorrowProvider);
-          ref.invalidate(currentAndNextPrayerProvider);
-          ref.invalidate(notificationScheduleProvider);
-        },
-        child: CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            SliverAppBar(
-              expandedHeight: 0,
-              floating: true,
-              pinned: false,
-              backgroundColor: theme.scaffoldBackgroundColor,
-              surfaceTintColor: Colors.transparent,
-              title: Row(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.primary.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(
-                      Icons.mosque_rounded,
-                      size: 24,
-                      color: theme.colorScheme.primary,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    AppLocalizations.of(context)!.appName,
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.5,
-                    ),
-                  ),
-                ],
-              ),
-              centerTitle: true,
-            ),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+      body: SafeArea(
+        bottom: false,
+        child: RefreshIndicator(
+          onRefresh: refresh,
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              SliverToBoxAdapter(child: _TopBar()),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+                sliver: SliverList.list(
                   children: [
                     currentNextAsync.when(
+                      skipLoadingOnRefresh: true,
                       data: (_) => const NextPrayerCountdown(),
                       loading: () => const CountdownLoadingSkeleton(),
-                      error: (e, _) => _buildErrorBlock(context, theme, e),
+                      error: (e, _) => _ErrorBlock(error: e),
                     ),
-                    const SizedBox(height: 20),
+                    if (locationAsync.hasValue && locationAsync.value == null) ...[
+                      const SizedBox(height: 12),
+                      _LocationBanner(onRetry: refresh),
+                    ],
+                    const SizedBox(height: 16),
                     prayerTimesAsync.when(
+                      skipLoadingOnRefresh: true,
                       data: (prayerTime) {
-                        final current = currentNextAsync.valueOrNull?.current;
+                        final cn = currentNextAsync.valueOrNull;
                         return PrayerTimetableCard(
                           prayerTime: prayerTime,
-                          currentPrayerType: current?.type,
+                          currentPrayerType: cn?.current?.type,
+                          nextPrayerTime: cn?.nextTime,
                         );
                       },
-                      loading: () => _buildTimetableSkeleton(theme),
-                      error: (e, _) => _buildErrorBlock(context, theme, e),
+                      loading: () => const _TimetableSkeleton(),
+                      error: (e, _) => _ErrorBlock(error: e),
                     ),
-                    const SizedBox(height: 20),
-                    _buildAdhkarCard(context, theme, isDark),
-                    const SizedBox(height: 28),
+                    const SizedBox(height: 12),
+                    _ActionTile(
+                      icon: Icons.calendar_month_rounded,
+                      color: AppColors.primary,
+                      title: trText(context, 'جدول مواقيت الشهر', 'Monthly timetable'),
+                      subtitle: trText(
+                        context,
+                        'أوقات الصلاة لـ 30 يوماً قادمة حسب موقعك',
+                        'Prayer times for the next 30 days at your location',
+                      ),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(builder: (_) => const PrayerScheduleScreen()),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    _ActionTile(
+                      icon: Icons.volunteer_activism_rounded,
+                      color: AppColors.accent,
+                      title: AppLocalizations.of(context)!.homeAdhkarCardTitle,
+                      subtitle: AppLocalizations.of(context)!.homeAdhkarCardSubtitle,
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(builder: (_) => const AdhkarScreen()),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    const _MethodFooter(),
                   ],
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
+}
 
-  Widget _buildAdhkarCard(BuildContext context, ThemeData theme, bool isDark) {
-    final l10n = AppLocalizations.of(context)!;
+class _TopBar extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final hour = DateTime.now().hour;
+    final greeting = hour < 12
+        ? trText(context, 'صباح الخير', 'Good morning')
+        : trText(context, 'مساء الخير', 'Good evening');
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: () {
-          Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => const AdhkarScreen()),
-          );
-        },
-        borderRadius: BorderRadius.circular(24),
-        child: Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                AppColors.accent.withValues(alpha: isDark ? 0.25 : 0.14),
-                AppColors.accent.withValues(alpha: isDark ? 0.12 : 0.06),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [AppColors.heroMid, AppColors.heroEnd],
+              ),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: const Icon(Icons.mosque_rounded, color: Colors.white, size: 24),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  AppLocalizations.of(context)!.appName,
+                  style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                ),
+                Text(
+                  greeting,
+                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
               ],
             ),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(
-              color: AppColors.accent.withValues(alpha: isDark ? 0.35 : 0.25),
-              width: 1,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.accent.withValues(alpha: isDark ? 0.15 : 0.08),
-                blurRadius: 20,
-                offset: const Offset(0, 8),
-              ),
-            ],
           ),
+          IconButton.filledTonal(
+            tooltip: AppLocalizations.of(context)!.homeShareTooltip,
+            icon: const Icon(Icons.share_rounded),
+            onPressed: () {
+              final l10n = AppLocalizations.of(context)!;
+              Share.share(
+                '${l10n.appName} — ${l10n.aboutDescription}\n'
+                'https://play.google.com/store/apps/details?id=${AppConstants.playStoreAppId}',
+                subject: l10n.appName,
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ActionTile extends StatelessWidget {
+  const _ActionTile({
+    required this.icon,
+    required this.color,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Card(
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
           child: Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(14),
+                width: 48,
+                height: 48,
                 decoration: BoxDecoration(
-                  color: AppColors.accent.withValues(alpha: isDark ? 0.3 : 0.2),
-                  borderRadius: BorderRadius.circular(18),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.accent.withValues(alpha: 0.2),
-                      blurRadius: 12,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
+                  color: color.withValues(alpha: 0.13),
+                  borderRadius: BorderRadius.circular(16),
                 ),
-                child: Icon(
-                  Icons.volunteer_activism_rounded,
-                  size: 28,
-                  color: AppColors.accent,
-                ),
+                child: Icon(icon, color: color, size: 26),
               ),
-              const SizedBox(width: 18),
+              const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      l10n.homeAdhkarCardTitle,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.2,
-                        color: theme.colorScheme.onSurface,
-                      ),
+                      title,
+                      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 3),
                     Text(
-                      l10n.homeAdhkarCardSubtitle,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurface.withValues(alpha: 0.75),
-                        height: 1.3,
-                      ),
+                      subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  Icons.arrow_forward_ios_rounded,
-                  size: 16,
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-                ),
-              ),
+              Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
             ],
           ),
         ),
       ),
     );
   }
+}
 
-  Widget _buildTimetableSkeleton(ThemeData theme) {
-    final isDark = theme.brightness == Brightness.dark;
-    final fill = theme.colorScheme.surfaceContainerHighest;
-    return ShimmerLoading(
-      duration: const Duration(milliseconds: 1600),
-      child: Container(
-        decoration: BoxDecoration(
-          color: fill,
-          borderRadius: BorderRadius.circular(28),
-          border: Border.all(
-            color: theme.colorScheme.outline.withValues(alpha: isDark ? 0.12 : 0.06),
-            width: 1,
-          ),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
-              decoration: BoxDecoration(
-                color: fill,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-              ),
-              child: Row(
-                children: [
-                  _shimmerBox(fill, 36, 36),
-                  const SizedBox(width: 12),
-                  _shimmerBox(fill, 120, 20),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-              child: Column(
-                children: List.generate(5, (_) {
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 14),
-                    child: Row(
-                      children: [
-                        _shimmerBox(fill, 80, 18),
-                        const Spacer(),
-                        _shimmerBox(fill, 56, 18),
-                      ],
-                    ),
-                  );
-                }),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+class _LocationBanner extends StatelessWidget {
+  const _LocationBanner({required this.onRetry});
+  final Future<void> Function() onRetry;
 
-  Widget _shimmerBox(Color fill, double width, double height) {
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     return Container(
-      width: width,
-      height: height,
+      padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
       decoration: BoxDecoration(
-        color: fill,
-        borderRadius: BorderRadius.circular(8),
-      ),
-    );
-  }
-
-  Widget _buildErrorBlock(BuildContext context, ThemeData theme, Object e) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.errorContainer.withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: theme.colorScheme.error.withValues(alpha: 0.3),
-          width: 1,
-        ),
+        color: AppColors.accent.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.accent.withValues(alpha: 0.35)),
       ),
       child: Row(
         children: [
-          Icon(Icons.error_outline_rounded, color: theme.colorScheme.error, size: 24),
-          const SizedBox(width: 14),
+          const Icon(Icons.location_off_rounded, color: AppColors.accent),
+          const SizedBox(width: 12),
           Expanded(
             child: Text(
-              AppLocalizations.of(context)!.homeError(e),
+              trText(
+                context,
+                'تعذّر تحديد موقعك الحالي، الأوقات محسوبة لآخر موقع محفوظ. فعّل الموقع لأوقات دقيقة.',
+                'Could not get your location; times use the last saved location. Enable location for accurate times.',
+              ),
+              style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurface),
+            ),
+          ),
+          TextButton(
+            onPressed: () async {
+              final enabled = await Geolocator.isLocationServiceEnabled();
+              if (!enabled) {
+                await Geolocator.openLocationSettings();
+              } else if (await Geolocator.checkPermission() == LocationPermission.deniedForever) {
+                await Geolocator.openAppSettings();
+              }
+              await onRetry();
+            },
+            child: Text(trText(context, 'تفعيل', 'Enable')),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MethodFooter extends ConsumerWidget {
+  const _MethodFooter();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final methodId = ref.watch(effectiveCalculationMethodIdProvider).valueOrNull;
+    if (methodId == null) return const SizedBox.shrink();
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    return Center(
+      child: TextButton.icon(
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const CalculationMethodScreen()),
+        ),
+        icon: const Icon(Icons.tune_rounded, size: 18),
+        label: Text(
+          '${isAr ? 'طريقة الحساب' : 'Method'}: ${getCalculationMethodDisplayName(methodId, isAr)}',
+          style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
+        ),
+      ),
+    );
+  }
+}
+
+class _TimetableSkeleton extends StatelessWidget {
+  const _TimetableSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final fill = Theme.of(context).colorScheme.surfaceContainerHighest;
+    Widget box(double w, double h) => Container(
+          width: w,
+          height: h,
+          decoration: BoxDecoration(color: fill, borderRadius: BorderRadius.circular(8)),
+        );
+    return ShimmerLoading(
+      duration: const Duration(milliseconds: 1600),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            children: List.generate(6, (_) {
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 9),
+                child: Row(
+                  children: [box(38, 38), const SizedBox(width: 14), box(80, 16), const Spacer(), box(56, 16)],
+                ),
+              );
+            }),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ErrorBlock extends StatelessWidget {
+  const _ErrorBlock({required this.error});
+  final Object error;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.errorContainer.withValues(alpha: 0.4),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.error_outline_rounded, color: theme.colorScheme.error),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              AppLocalizations.of(context)!.homeError(error),
               style: theme.textTheme.bodyMedium,
             ),
           ),

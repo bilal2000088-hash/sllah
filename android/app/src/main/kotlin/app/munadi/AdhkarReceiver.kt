@@ -23,8 +23,13 @@ class AdhkarReceiver : BroadcastReceiver() {
         val title = intent.getStringExtra(EXTRA_TITLE) ?: "الأذكار"
         val body = intent.getStringExtra(EXTRA_BODY) ?: "وقت الأذكار"
         val channelId = intent.getStringExtra(EXTRA_CHANNEL_ID) ?: ADHKAR_CHANNEL_ID
+        val openSurah = intent.getIntExtra(EXTRA_OPEN_SURAH, 0)
 
-        ensureChannel(context, channelId)
+        if (channelId == ReminderScheduler.CHANNEL_ID) {
+            ReminderScheduler.ensureChannel(context)
+        } else {
+            ensureChannel(context, channelId)
+        }
         val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(title)
@@ -37,6 +42,7 @@ class AdhkarReceiver : BroadcastReceiver() {
                     context, id,
                     Intent(context, MainActivity::class.java).apply {
                         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        if (openSurah > 0) putExtra(MainActivity.EXTRA_OPEN_SURAH, openSurah)
                     },
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
                 )
@@ -78,6 +84,8 @@ class AdhkarReceiver : BroadcastReceiver() {
         const val EXTRA_TITLE = "adhkar_title"
         const val EXTRA_BODY = "adhkar_body"
         const val EXTRA_CHANNEL_ID = "adhkar_channel_id"
+        /** رقم سورة تُفتح عند الضغط على الإشعار (مثل 18 للكهف). */
+        const val EXTRA_OPEN_SURAH = "open_surah"
         const val REQUEST_CODE_BASE = 2000
         const val ADHKAR_CHANNEL_ID = "adhkar_channel"
         private const val ADHKAR_CHANNEL_NAME = "الأذكار"

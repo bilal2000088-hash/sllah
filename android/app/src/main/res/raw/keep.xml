@@ -1,3 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- تُحمَّل الأصوات بالاسم (getIdentifier) من Flutter، فنمنع حذفها عند تقليص الموارد. -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@raw/adhan_makkah,@raw/adhan_madinah,@raw/adhan_cairo,@raw/adhan_egypt,@raw/adhan_maaroof,@raw/adhan_maaroof_cut,@raw/adhan_jordan_intro,@raw/adhkar" />
+    tools:keep="@raw/adhan_aaqib_azeez,@raw/adhan_abu_ruhaiq_fajr,@raw/adhan_afasy_fajr,@raw/adhan_cairo,@raw/adhan_egypt,@raw/adhan_maaroof,@raw/adhan_maaroof_cut,@raw/adhan_madinah,@raw/adhan_makkah,@raw/adhan_makkah_mulla,@raw/adhan_mashari,@raw/adhan_sabah_fakhri,@raw/adhan_traboulsi_fajr,@raw/adhkar_subhan,@raw/adhkar_subhan1,@raw/adhkar_subhan2,@raw/adhkar_subhan3" />

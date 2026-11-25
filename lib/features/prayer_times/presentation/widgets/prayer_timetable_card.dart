@@ -1,177 +1,188 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
-import '../../../../core/theme/app_colors.dart';
-import '../../../../features/settings/presentation/providers/settings_provider.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../domain/entities/prayer.dart';
 import '../../domain/entities/prayer_time.dart';
+import 'prayer_visuals.dart';
 
+/// جدول أوقات اليوم: الصلوات الخمس + الشروق، مع تمييز الصلاة الحالية والقادمة.
 class PrayerTimetableCard extends ConsumerWidget {
   const PrayerTimetableCard({
     super.key,
     required this.prayerTime,
     this.currentPrayerType,
+    this.nextPrayerTime,
   });
 
   final PrayerTime prayerTime;
   final PrayerType? currentPrayerType;
-
-  static Color _colorForPrayer(PrayerType type) {
-    switch (type) {
-      case PrayerType.fajr:
-        return AppColors.fajr;
-      case PrayerType.dhuhr:
-        return AppColors.dhuhr;
-      case PrayerType.asr:
-        return AppColors.asr;
-      case PrayerType.maghrib:
-        return AppColors.maghrib;
-      case PrayerType.isha:
-        return AppColors.isha;
-    }
-  }
-
-  static String _prayerName(BuildContext context, PrayerType type) {
-    final l10n = AppLocalizations.of(context)!;
-    switch (type) {
-      case PrayerType.fajr: return l10n.prayerFajr;
-      case PrayerType.dhuhr: return l10n.prayerDhuhr;
-      case PrayerType.asr: return l10n.prayerAsr;
-      case PrayerType.maghrib: return l10n.prayerMaghrib;
-      case PrayerType.isha: return l10n.prayerIsha;
-    }
-  }
+  final DateTime? nextPrayerTime;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final scheme = theme.colorScheme;
     final l10n = AppLocalizations.of(context)!;
-    final use24 = ref.watch(timeFormat24Provider);
-    final locale = Localizations.localeOf(context).languageCode;
-    final timeFormat = use24
-        ? DateFormat('HH:mm', locale)
-        : DateFormat.jm(locale);
+    final fmt = prayerTimeFormat(context, ref);
+    final now = DateTime.now();
 
-    return Container(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(
-          color: theme.colorScheme.outline.withValues(alpha: isDark ? 0.2 : 0.08),
-          width: 1,
+    final rows = <(DaySlot, DateTime)>[
+      for (final slot in DaySlot.values)
+        (
+          slot,
+          slot == DaySlot.sunrise
+              ? prayerTime.sunrise
+              : prayerTime.getPrayer(slot.prayerType!)!.time,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.06),
-            blurRadius: 24,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(28),
+    ];
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 16, 8, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Container(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.primary.withValues(alpha: isDark ? 0.2 : 0.08),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
                 children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.primary.withValues(alpha: isDark ? 0.35 : 0.15),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Icon(
-                          Icons.schedule_rounded,
-                          size: 22,
-                          color: theme.colorScheme.primary,
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Text(
-                        l10n.prayerTimesTitle,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.3,
-                          color: theme.colorScheme.onSurface,
-                        ),
-                      ),
-                    ],
+                  Icon(Icons.schedule_rounded, color: scheme.primary, size: 22),
+                  const SizedBox(width: 10),
+                  Text(
+                    l10n.prayerTimesTitle,
+                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                  const Spacer(),
+                  Text(
+                    trText(context, 'اليوم', 'Today'),
+                    style: theme.textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
                   ),
                 ],
               ),
             ),
-            ...prayerTime.prayers.asMap().entries.map((entry) {
-              final p = entry.value;
-              final isCurrent = p.type == currentPrayerType;
-              final color = _colorForPrayer(p.type);
-              final isLast = entry.key == prayerTime.prayers.length - 1;
-              return Container(
-                margin: EdgeInsets.only(
-                  left: 14,
-                  right: 14,
-                  bottom: isLast ? 14 : 0,
-                ),
-                decoration: BoxDecoration(
-                  color: isCurrent
-                      ? color.withValues(alpha: isDark ? 0.2 : 0.1)
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(16),
-                  border: isCurrent
-                      ? Border.all(color: color.withValues(alpha: 0.45), width: 1.5)
-                      : null,
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 4,
-                        height: 32,
-                        decoration: BoxDecoration(
-                          color: color,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Text(
-                          _prayerName(context, p.type),
-                          style: theme.textTheme.bodyLarge?.copyWith(
-                            fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w500,
-                            color: isCurrent
-                                ? color
-                                : theme.colorScheme.onSurface,
-                          ),
-                        ),
-                      ),
-                      Text(
-                        timeFormat.format(p.time),
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w600,
-                          color: isCurrent
-                              ? color
-                              : theme.colorScheme.onSurface.withValues(alpha: 0.85),
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            }),
+            const SizedBox(height: 10),
+            for (final (slot, time) in rows)
+              _PrayerRow(
+                slot: slot,
+                timeText: fmt.format(time),
+                isNext: slot.prayerType != null && time == nextPrayerTime,
+                isCurrent: slot.prayerType != null && slot.prayerType == currentPrayerType,
+                isPassed: time.isBefore(now) && slot.prayerType != currentPrayerType,
+              ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _PrayerRow extends StatelessWidget {
+  const _PrayerRow({
+    required this.slot,
+    required this.timeText,
+    required this.isNext,
+    required this.isCurrent,
+    required this.isPassed,
+  });
+
+  final DaySlot slot;
+  final String timeText;
+  final bool isNext;
+  final bool isCurrent;
+  final bool isPassed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final color = slot.color;
+    final highlight = isNext || isCurrent;
+    final fg = isPassed && !highlight ? scheme.onSurfaceVariant : scheme.onSurface;
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 300),
+      margin: const EdgeInsets.symmetric(vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: isNext
+            ? scheme.primary.withValues(alpha: 0.10)
+            : isCurrent
+                ? color.withValues(alpha: 0.08)
+                : Colors.transparent,
+        borderRadius: BorderRadius.circular(16),
+        border: isNext ? Border.all(color: scheme.primary.withValues(alpha: 0.35)) : null,
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: isPassed && !highlight ? 0.08 : 0.15),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(
+              slot.icon,
+              size: 20,
+              color: isPassed && !highlight ? color.withValues(alpha: 0.55) : color,
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    slot.label(context),
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: highlight ? FontWeight.w800 : FontWeight.w600,
+                      color: fg,
+                    ),
+                  ),
+                ),
+                if (isNext) ...[
+                  const SizedBox(width: 8),
+                  _Chip(text: trText(context, 'القادمة', 'Next'), color: scheme.primary),
+                ] else if (isCurrent) ...[
+                  const SizedBox(width: 8),
+                  _Chip(text: trText(context, 'الآن', 'Now'), color: color),
+                ],
+              ],
+            ),
+          ),
+          Text(
+            timeText,
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: highlight ? FontWeight.w800 : FontWeight.w600,
+              color: isNext ? scheme.primary : fg,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Chip extends StatelessWidget {
+  const _Chip({required this.text, required this.color});
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        text,
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: color,
+              fontWeight: FontWeight.w800,
+            ),
       ),
     );
   }

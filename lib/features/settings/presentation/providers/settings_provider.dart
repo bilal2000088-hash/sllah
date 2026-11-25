@@ -159,3 +159,57 @@ class CalculationMethodIdNotifier extends StateNotifier<String> {
     state = value;
   }
 }
+
+// ——— مذهب حساب العصر (حنفي / الجمهور) ———
+final asrHanafiProvider =
+    StateNotifierProvider<AsrHanafiNotifier, bool>((ref) {
+  final repo = ref.watch(appSettingsRepositoryProvider);
+  return AsrHanafiNotifier(repo);
+});
+
+class AsrHanafiNotifier extends StateNotifier<bool> {
+  AsrHanafiNotifier(this._repo) : super(_repo.asrHanafi);
+
+  final AppSettingsRepository _repo;
+
+  Future<void> setHanafi(bool value) async {
+    await _repo.setAsrHanafi(value);
+    state = value;
+  }
+}
+
+// ——— تنبيه قبل الأذان (دقائق، 0 = إيقاف) ———
+final preAdhanMinutesProvider =
+    StateNotifierProvider<PreAdhanMinutesNotifier, int>((ref) {
+  final repo = ref.watch(appSettingsRepositoryProvider);
+  return PreAdhanMinutesNotifier(repo);
+});
+
+class PreAdhanMinutesNotifier extends StateNotifier<int> {
+  PreAdhanMinutesNotifier(this._repo) : super(_repo.preAdhanMinutes);
+
+  final AppSettingsRepository _repo;
+
+  Future<void> setMinutes(int value) async {
+    await _repo.setPreAdhanMinutes(value);
+    state = value;
+  }
+}
+
+// ——— تذكير سورة الكهف يوم الجمعة ———
+final kahfReminderProvider =
+    StateNotifierProvider<KahfReminderNotifier, bool>((ref) {
+  final repo = ref.watch(appSettingsRepositoryProvider);
+  return KahfReminderNotifier(repo);
+});
+
+class KahfReminderNotifier extends StateNotifier<bool> {
+  KahfReminderNotifier(this._repo) : super(_repo.kahfReminder);
+
+  final AppSettingsRepository _repo;
+
+  Future<void> setEnabled(bool value) async {
+    await _repo.setKahfReminder(value);
+    state = value;
+  }
+}

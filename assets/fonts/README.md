@@ -1,7 +1,6 @@
-# خط مصحف المدينة (Madani)
+# الخطوط
 
-ضع ملف الخط هنا:
+- **AmiriQuran.ttf** — خط نص المصحف (مشروع Amiri، الإصدار 1.003).
+- **Amiri-Regular.ttf / Amiri-Bold.ttf** — للعناوين وأسماء السور.
 
-- **KFGQPC-Uthmanic-Hafs.ttf** — خط مصحف المدينة (KFGQPC Uthmanic Script)
-
-يمكن تحميله من مشروع [Quran.com](https://quran.com) أو من مجمع الملك فهد لطباعة المصحف الشريف.
+المصدر: https://github.com/aliftype/amiri — رخصة SIL Open Font License 1.1 (الملف OFL-Amiri.txt).

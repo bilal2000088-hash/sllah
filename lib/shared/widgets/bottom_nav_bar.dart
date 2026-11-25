@@ -2,16 +2,19 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
-import '../../core/theme/app_colors.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../core/constants/app_constants.dart';
 import '../../features/notifications/data/notification_service.dart';
 import '../../shared/providers/shared_preferences_provider.dart';
 import '../../features/notifications/presentation/providers/notification_schedule_provider.dart';
 import '../../features/prayer_times/presentation/providers/prayer_times_provider.dart';
 import '../../features/prayer_times/presentation/screens/home_screen.dart';
 import '../../shared/providers/location_provider.dart';
-import '../../features/settings/presentation/providers/settings_provider.dart';
 import '../../features/qibla/presentation/screens/qibla_screen.dart';
+import '../../features/quran/data/surahs_data.dart';
 import '../../features/quran/presentation/screens/quran_screen.dart';
+import '../../features/quran/presentation/screens/surah_reader_screen.dart';
+import '../../features/settings/presentation/providers/settings_provider.dart';
 import '../../features/settings/presentation/screens/settings_screen.dart';
 import '../../features/tasbeeh/presentation/screens/tasbeeh_screen.dart';
 import '../../l10n/app_localizations.dart';
@@ -47,6 +50,21 @@ extension on NavTab {
         return Icons.touch_app_rounded;
       case NavTab.settings:
         return Icons.settings_rounded;
+    }
+  }
+
+  IconData get outlinedIcon {
+    switch (this) {
+      case NavTab.home:
+        return Icons.home_outlined;
+      case NavTab.qibla:
+        return Icons.explore_outlined;
+      case NavTab.quran:
+        return Icons.menu_book_outlined;
+      case NavTab.tasbeeh:
+        return Icons.touch_app_outlined;
+      case NavTab.settings:
+        return Icons.settings_outlined;
     }
   }
 
@@ -86,6 +104,8 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
     // طلب صلاحية الموقع مرة واحدة عند أول تشغيل للتطبيق
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _requestLocationPermissionOnce();
+      _checkPendingFlags();
+      _maybeAskForRating();
     });
     // طلب صلاحية الجدولة الدقيقة مرة واحدة فقط (بعد تأخير لتجنب تعارض مع طلب الإشعارات في MainActivity)
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -119,18 +139,73 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
   }
 
   static const String _kPendingLocationUpdate = 'pending_location_update';
+  static const String _kPendingOpenSurah = 'pending_open_surah';
 
-  /// إذا فُتح التطبيق من زر «تحديث الموقع» في إشعار الأذان، نحدّث الموقع ونعيد جدولة الأذان.
-  void _checkPendingLocationUpdate(WidgetRef ref) {
+  /// أعلام يكتبها الجانب الأصلي عند الضغط على إشعار:
+  /// «تحديث الموقع» من إشعار الأذان، أو فتح سورة (مثل الكهف) من تذكير الجمعة.
+  Future<void> _checkPendingFlags() async {
     final prefs = ref.read(sharedPreferencesProvider);
+    // الجانب الأصلي يكتب مباشرة في الملف، فنعيد التحميل لرؤية القيم الجديدة.
+    await prefs.reload();
+    if (!mounted) return;
     if (prefs.getBool(_kPendingLocationUpdate) == true) {
-      prefs.remove(_kPendingLocationUpdate);
+      await prefs.remove(_kPendingLocationUpdate);
       ref.invalidate(locationProvider);
       ref.invalidate(prayerTimesForTodayProvider);
       ref.invalidate(prayerTimesTomorrowProvider);
       ref.invalidate(currentAndNextPrayerProvider);
       ref.invalidate(notificationScheduleProvider);
     }
+    final surahNumber = prefs.getInt(_kPendingOpenSurah);
+    if (surahNumber != null) {
+      await prefs.remove(_kPendingOpenSurah);
+      final matches = surahsList.where((s) => s.number == surahNumber);
+      if (matches.isEmpty || !mounted) return;
+      setState(() => _current = NavTab.quran);
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => SurahReaderScreen(surah: matches.first)),
+      );
+    }
+  }
+
+  /// طلب تقييم لطيف مرة واحدة فقط، بعد أن يفتح المستخدم التطبيق 5 مرات.
+  Future<void> _maybeAskForRating() async {
+    if (!Platform.isAndroid) return;
+    final repo = ref.read(appSettingsRepositoryProvider);
+    final launches = await repo.incrementLaunchCount();
+    if (launches < 5 || repo.ratePromptDone) return;
+    await Future<void>.delayed(const Duration(seconds: 4));
+    if (!mounted) return;
+    await repo.setRatePromptDone();
+    if (!mounted) return;
+    final l10n = AppLocalizations.of(context)!;
+    final rate = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.star_rounded, size: 40, color: Color(0xFFD8B46A)),
+        title: Text(l10n.rateDialogTitle, textAlign: TextAlign.center),
+        content: Text(l10n.rateDialogBody, textAlign: TextAlign.center),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(l10n.rateDialogLater),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(l10n.rateDialogRate),
+          ),
+        ],
+      ),
+    );
+    if (rate != true) return;
+    final market = Uri.parse('market://details?id=${AppConstants.playStoreAppId}');
+    final web = Uri.parse('https://play.google.com/store/apps/details?id=${AppConstants.playStoreAppId}');
+    try {
+      if (await launchUrl(market, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {
+      // لا يوجد متجر Google Play على الجهاز: نفتح صفحة الويب.
+    }
+    await launchUrl(web, mode: LaunchMode.externalApplication);
   }
 
   @override
@@ -138,17 +213,12 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
     super.didChangeAppLifecycleState(state);
     // عند العودة للتطبيق أعد جدولة الإشعارات لضمان أن أذان المغرب وغيره مجدول حتى لو كان التطبيق مغلقاً
     if (state == AppLifecycleState.resumed) {
-      _checkPendingLocationUpdate(ref);
+      _checkPendingFlags();
 
-      // ربط الموقع بأوقات الصلاة/الإشعارات: عند رجوع التطبيق، إن كانت الإشعارات مفعلة
-      // نحدّث الموقع ثم نعيد حساب أوقات الصلاة وجدولة الإشعارات تلقائيا.
-      final notificationsEnabled = ref.read(notificationsEnabledProvider);
-      if (notificationsEnabled) {
-        ref.invalidate(locationProvider);
-        ref.invalidate(prayerTimesForTodayProvider);
-        ref.invalidate(prayerTimesTomorrowProvider);
-        ref.invalidate(currentAndNextPrayerProvider);
-      }
+      // تحديث الموقع واليوم الحالي ثم إعادة حساب الأوقات والجدولة تلقائياً.
+      ref.invalidate(currentDayProvider);
+      ref.invalidate(locationProvider);
+      ref.invalidate(currentAndNextPrayerProvider);
 
       ref.invalidate(notificationScheduleProvider);
     }
@@ -156,69 +226,29 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(notificationScheduleProvider);
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
 
     return Scaffold(
       body: IndexedStack(
         index: _current.index,
         children: NavTab.values.map((t) => t.screen).toList(),
       ),
-      bottomNavigationBar: Container(
+      bottomNavigationBar: DecoratedBox(
         decoration: BoxDecoration(
-          color: theme.colorScheme.surface,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.4 : 0.08),
-              blurRadius: 20,
-              offset: const Offset(0, -4),
-            ),
-          ],
+          border: Border(top: BorderSide(color: theme.colorScheme.outlineVariant)),
         ),
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: NavTab.values.map((tab) {
-                final selected = _current == tab;
-                return Expanded(
-                  child: Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      onTap: () => setState(() => _current = tab),
-                      borderRadius: BorderRadius.circular(16),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              tab.icon,
-                              size: 26,
-                              color: selected
-                                  ? (isDark ? AppColors.primaryLight : AppColors.primary)
-                                  : theme.colorScheme.onSurface.withValues(alpha: 0.5),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              tab.label(context),
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                                color: selected
-                                    ? (isDark ? AppColors.primaryLight : AppColors.primary)
-                                    : theme.colorScheme.onSurface.withValues(alpha: 0.6),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              }).toList(),
-            ),
-          ),
+        child: NavigationBar(
+          selectedIndex: _current.index,
+          onDestinationSelected: (i) => setState(() => _current = NavTab.values[i]),
+          destinations: [
+            for (final tab in NavTab.values)
+              NavigationDestination(
+                icon: Icon(tab.outlinedIcon),
+                selectedIcon: Icon(tab.icon),
+                label: tab.label(context),
+              ),
+          ],
         ),
       ),
     );

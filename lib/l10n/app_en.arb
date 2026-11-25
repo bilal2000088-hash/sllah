@@ -141,5 +141,17 @@
   "settingsAbout": "About",
   "aboutTitle": "About",
   "aboutVersion": "Version {version}",
-  "aboutDescription": "Prayer times, Qibla direction, Quran, Adhkar & Tasbeeh. Your Islamic companion."
+  "aboutDescription": "Prayer times, Qibla direction, Quran, Adhkar & Tasbeeh. Your Islamic companion.",
+  "settingsPreAdhan": "Alert before adhan",
+  "settingsPreAdhanMinutes": "{minutes} min before",
+  "@settingsPreAdhanMinutes": {"placeholders": {"minutes": {"type": "int"}}},
+  "settingsKahfReminder": "Friday Surah Al-Kahf reminder",
+  "settingsKahfReminderHint": "Every Friday at 9:00 AM",
+  "aboutSoundCreditsTitle": "Adhan recording credits",
+  "aboutSoundCredits": "Sabah Fakhri adhan: public domain (Wikimedia Commons).\nAaqib Azeez adhan: uploaded by Atcovi, CC BY-SA 4.0 (Wikimedia Commons).",
+  "rateDialogTitle": "Enjoying Munadi?",
+  "rateDialogBody": "A 5-star rating on Google Play helps others find the app. Thank you!",
+  "rateDialogRate": "Rate now",
+  "rateDialogLater": "Later",
+  "homeShareTooltip": "Share the app"
 }

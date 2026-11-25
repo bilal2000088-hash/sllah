@@ -1,7 +1,7 @@
 name: sllah
 description: "مُنادٍ - أوقات الصلاة، الأذان، الأذكار، القرآن واتجاه القبلة."
 publish_to: 'none'
-version: 1.0.0+7
+version: 1.1.0+11
 
 environment:
   sdk: ^3.10.7
@@ -75,16 +75,21 @@ flutter:
   uses-material-design: true
   generate: true
 
-  # لتفعيل خط مصحف المدينة: أضف ملف KFGQPC-Uthmanic-Hafs.ttf في assets/fonts/ ثم أزل التعليق:
-  # fonts:
-  #   - family: Madani
-  #     fonts:
-  #       - asset: assets/fonts/KFGQPC-Uthmanic-Hafs.ttf
+  # خطوط Amiri (رخصة OFL، انظر assets/fonts/OFL-Amiri.txt):
+  # AmiriQuran لنص المصحف، و Amiri للعناوين وأسماء السور.
+  fonts:
+    - family: AmiriQuran
+      fonts:
+        - asset: assets/fonts/AmiriQuran.ttf
+    - family: Amiri
+      fonts:
+        - asset: assets/fonts/Amiri-Regular.ttf
+        - asset: assets/fonts/Amiri-Bold.ttf
+          weight: 700
 
   assets:
     - assets/images/
     - assets/icons/
-    - assets/sounds/
     - assets/data/
     - assets/data/adhkar/
     - assets/data/quran/

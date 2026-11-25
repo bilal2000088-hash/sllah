@@ -11,6 +11,11 @@ const String _keyThemeMode = 'settings_theme_mode'; // light, dark, system
 const String _keyLocale = 'settings_locale'; // ar, en, system
 const String _keyTimeFormat24 = 'settings_time_format_24'; // true = 24h, false = 12h
 const String _keyCalculationMethod = 'settings_calculation_method'; // muslimWorldLeague, egyptian, etc.
+const String _keyAsrHanafi = 'settings_asr_hanafi'; // true = المذهب الحنفي لصلاة العصر
+const String _keyPreAdhanMinutes = 'settings_pre_adhan_minutes'; // 0 = إيقاف
+const String _keyKahfReminder = 'settings_kahf_reminder';
+const String _keyLaunchCount = 'app_launch_count';
+const String _keyRatePromptDone = 'app_rate_prompt_done';
 
 /// تخزين واسترجاع إعدادات التطبيق: صوت الإشعارات، تفعيل الإشعارات، الثيم (فاتح/غامق/تلقائي)، اللغة (عربي/إنجليزي/تلقائي).
 /// كل التغييرات تُحفظ في SharedPreferences وتُحمّل عند بدء التشغيل.
@@ -97,4 +102,32 @@ class AppSettingsRepository {
       _prefs.getString(_keyCalculationMethod) ?? 'auto';
   Future<void> setCalculationMethodId(String value) =>
       _prefs.setString(_keyCalculationMethod, value);
+
+  // ——— مذهب حساب العصر ———
+  /// false = الجمهور (الشافعي/المالكي/الحنبلي)، true = الحنفي (ظل المثلين).
+  bool get asrHanafi => _prefs.getBool(_keyAsrHanafi) ?? false;
+  Future<void> setAsrHanafi(bool value) => _prefs.setBool(_keyAsrHanafi, value);
+
+  // ——— تنبيه قبل الأذان ———
+  /// عدد الدقائق قبل الأذان (0 = إيقاف). القيم المتاحة في [preAdhanOptions].
+  static const List<int> preAdhanOptions = [0, 5, 10, 15, 20, 30];
+  int get preAdhanMinutes {
+    final v = _prefs.getInt(_keyPreAdhanMinutes) ?? 0;
+    return preAdhanOptions.contains(v) ? v : 0;
+  }
+  Future<void> setPreAdhanMinutes(int value) => _prefs.setInt(_keyPreAdhanMinutes, value);
+
+  // ——— تذكير سورة الكهف يوم الجمعة (مفعل افتراضياً) ———
+  bool get kahfReminder => _prefs.getBool(_keyKahfReminder) ?? true;
+  Future<void> setKahfReminder(bool value) => _prefs.setBool(_keyKahfReminder, value);
+
+  // ——— طلب التقييم: عدد مرات فتح التطبيق، وهل عُرض الطلب ———
+  int get launchCount => _prefs.getInt(_keyLaunchCount) ?? 0;
+  Future<int> incrementLaunchCount() async {
+    final next = launchCount + 1;
+    await _prefs.setInt(_keyLaunchCount, next);
+    return next;
+  }
+  bool get ratePromptDone => _prefs.getBool(_keyRatePromptDone) ?? false;
+  Future<void> setRatePromptDone() => _prefs.setBool(_keyRatePromptDone, true);
 }

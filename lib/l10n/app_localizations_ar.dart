@@ -462,4 +462,41 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get aboutDescription =>
       'أوقات الصلاة، اتجاه القبلة، القرآن، الأذكار والتسبيح. رفيقك الإسلامي.';
+
+  @override
+  String get settingsPreAdhan => 'تنبيه قبل الأذان';
+
+  @override
+  String settingsPreAdhanMinutes(int minutes) {
+    return 'قبل $minutes دقيقة';
+  }
+
+  @override
+  String get settingsKahfReminder => 'تذكير سورة الكهف يوم الجمعة';
+
+  @override
+  String get settingsKahfReminderHint => 'كل جمعة الساعة 9 صباحاً';
+
+  @override
+  String get aboutSoundCreditsTitle => 'مصادر تسجيلات الأذان';
+
+  @override
+  String get aboutSoundCredits =>
+      'أذان صباح فخري: ملكية عامة (ويكيميديا كومنز).\nأذان عاقب عزيز: رفع Atcovi، رخصة CC BY-SA 4.0 (ويكيميديا كومنز).';
+
+  @override
+  String get rateDialogTitle => 'هل أعجبك مُنادٍ؟';
+
+  @override
+  String get rateDialogBody =>
+      'تقييمك ⭐⭐⭐⭐⭐ على Google Play يساعد غيرك على الوصول إلى التطبيق، والدال على الخير كفاعله.';
+
+  @override
+  String get rateDialogRate => 'قيّم الآن';
+
+  @override
+  String get rateDialogLater => 'لاحقاً';
+
+  @override
+  String get homeShareTooltip => 'شارك التطبيق';
 }

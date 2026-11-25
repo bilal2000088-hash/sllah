@@ -1,10 +1,25 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
-import '../../core/constants/country_timezone.dart';
+import '../../core/utils/device_timezone.dart';
+import '../../features/prayer_times/data/datasources/prayer_times_local_datasource.dart';
 import '../../features/prayer_times/domain/repositories/prayer_times_repository.dart';
+import 'shared_preferences_provider.dart';
 
+/// مصدر حفظ آخر موقع (دائم).
+final prayerTimesLocalDatasourceProvider = Provider<PrayerTimesLocalDatasource>((ref) {
+  return PrayerTimesLocalDatasourceImpl(ref.watch(sharedPreferencesProvider));
+});
+
+/// الموقع الحالي للجهاز (GPS) مع المنطقة الزمنية الفعلية ورمز الدولة.
+///
+/// - يعيد `null` إذا كانت خدمة الموقع معطلة أو الإذن مرفوضاً (لإظهار بطاقة التنبيه)،
+///   وفي هذه الحالة تُحسب الأوقات من آخر موقع محفوظ.
+/// - عند النجاح يُحفظ الموقع بشكل دائم لاستخدامه دون اتصال.
 final locationProvider = FutureProvider<LocationParams?>((ref) async {
+  final local = ref.watch(prayerTimesLocalDatasourceProvider);
+  final timeZoneId = await DeviceTimeZone.resolve(refresh: true);
+
   final serviceEnabled = await Geolocator.isLocationServiceEnabled();
   if (!serviceEnabled) return null;
 
@@ -15,97 +30,118 @@ final locationProvider = FutureProvider<LocationParams?>((ref) async {
   }
   if (permission == LocationPermission.deniedForever) return null;
 
-  final position = await Geolocator.getCurrentPosition(
-    locationSettings: const LocationSettings(accuracy: LocationAccuracy.medium),
-  );
-
-  // مراعاة فرق التوقيت لكل دولة: استخلاص المنطقة الزمنية من رمز الدولة
-  String? timeZoneId;
+  Position? position;
   try {
-    final placemarks = await placemarkFromCoordinates(
-      position.latitude,
-      position.longitude,
+    position = await Geolocator.getCurrentPosition(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.high,
+        timeLimit: Duration(seconds: 15),
+      ),
     );
-    if (placemarks.isNotEmpty) {
-      final isoCountry = placemarks.first.isoCountryCode;
-      timeZoneId = getTimezoneForCountry(isoCountry);
-    }
   } catch (_) {
-    // عند الفشل نترك timeZoneId = null فيُستخدم تقدير خط الطول في الحساب
+    position = await Geolocator.getLastKnownPosition();
   }
 
-  return LocationParams(
+  final cached = await local.getCachedLocation();
+  if (position == null) {
+    return cached?.copyWith(timeZoneId: timeZoneId);
+  }
+
+  // رمز الدولة لاختيار طريقة الحساب الرسمية. نعيد استخدام المحفوظ إن كان الموقع قريباً.
+  String? countryCode;
+  final movedFar = cached == null ||
+      Geolocator.distanceBetween(
+            cached.latitude,
+            cached.longitude,
+            position.latitude,
+            position.longitude,
+          ) >
+          20000;
+  if (!movedFar) countryCode = cached.countryCode;
+  if (countryCode == null) {
+    try {
+      final placemarks = await placemarkFromCoordinates(position.latitude, position.longitude)
+          .timeout(const Duration(seconds: 8));
+      if (placemarks.isNotEmpty) countryCode = placemarks.first.isoCountryCode;
+    } catch (_) {
+      countryCode = cached?.countryCode;
+    }
+  }
+
+  final location = LocationParams(
     latitude: position.latitude,
     longitude: position.longitude,
     timeZoneId: timeZoneId,
+    countryCode: countryCode,
   );
+  await local.cacheLocation(location);
+  return location;
+});
+
+/// الموقع الفعّال للحساب: الحالي أو آخر موقع محفوظ.
+final effectiveLocationProvider = FutureProvider<LocationParams?>((ref) async {
+  final current = await ref.watch(locationProvider.future);
+  if (current != null) return current;
+  final cached = await ref.watch(prayerTimesLocalDatasourceProvider).getCachedLocation();
+  if (cached == null) return null;
+  return cached.copyWith(timeZoneId: await DeviceTimeZone.resolve());
+});
+
+/// بيانات العنوان (مرة واحدة لكل موقع).
+final _placemarkProvider = FutureProvider<Placemark?>((ref) async {
+  final location = await ref.watch(effectiveLocationProvider.future);
+  if (location == null) return null;
+  try {
+    final placemarks = await placemarkFromCoordinates(location.latitude, location.longitude)
+        .timeout(const Duration(seconds: 8));
+    return placemarks.isEmpty ? null : placemarks.first;
+  } catch (_) {
+    return null;
+  }
 });
 
 /// اسم منطقة الموقع (مدينة / منطقة / دولة) من الإحداثيات.
 final locationPlaceNameProvider = FutureProvider<String?>((ref) async {
-  final location = await ref.watch(locationProvider.future);
-  if (location == null) return null;
-  try {
-    final placemarks = await placemarkFromCoordinates(
-      location.latitude,
-      location.longitude,
-    );
-    if (placemarks.isEmpty) return null;
-    final p = placemarks.first;
+  final p = await ref.watch(_placemarkProvider.future);
+  if (p == null) return null;
 
-    // ترتيب الحقول يساعد على إظهار "القرية/البلدة" عندما تكون متاحة عند geo-coding.
-    // - subLocality عادةً يمثّل حي/قرية داخل المدينة.
-    // - name قد يحتوي اسم المكان/القرية في بعض الحالات.
-    // - locality غالباً يمثّل المدينة.
-    // ملاحظة: إذا كانت القرية/البلدة متوفرة (subLocality أو name)، نُسقط "locality" لتجنب عرض المدينة.
-    final parts = <String>[];
-    void addPart(String? s) {
-      final v = s?.trim();
-      if (v == null || v.isEmpty) return;
-      // تجنب تكرار نفس النص.
-      final lower = v.toLowerCase();
-      if (parts.any((e) => e.toLowerCase() == lower)) return;
-      parts.add(v);
-    }
-
-    final locality = p.locality?.trim();
-    final hasTownLike = (p.subLocality?.trim().isNotEmpty == true) ||
-        (p.name?.trim().isNotEmpty == true && p.name!.trim() != locality);
-
-    addPart(p.subLocality);
-    addPart(p.name);
-    if (!hasTownLike) addPart(p.locality);
-    addPart(p.subAdministrativeArea);
-    addPart(p.administrativeArea);
-    addPart(p.country);
-
-    return parts.isEmpty ? null : parts.join(', ');
-  } catch (_) {
-    return null;
+  final parts = <String>[];
+  void addPart(String? s) {
+    final v = s?.trim();
+    if (v == null || v.isEmpty) return;
+    final lower = v.toLowerCase();
+    if (parts.any((e) => e.toLowerCase() == lower)) return;
+    parts.add(v);
   }
+
+  final locality = p.locality?.trim();
+  final hasTownLike = (p.subLocality?.trim().isNotEmpty == true) ||
+      (p.name?.trim().isNotEmpty == true && p.name!.trim() != locality);
+
+  addPart(p.subLocality);
+  addPart(p.name);
+  if (!hasTownLike) addPart(p.locality);
+  addPart(p.subAdministrativeArea);
+  addPart(p.administrativeArea);
+  addPart(p.country);
+
+  return parts.isEmpty ? null : parts.join(', ');
 });
 
-/// اسم القرية فقط (عند توفره) من geo-coding.
-/// نُفضّل `subLocality` ثم `name` لتجنّب عرض "المدينة".
+/// اسم المدينة/القرية المختصر للعرض في الواجهة والإشعارات.
 final locationVillageNameProvider = FutureProvider<String?>((ref) async {
-  final location = await ref.watch(locationProvider.future);
-  if (location == null) return null;
-  try {
-    final placemarks = await placemarkFromCoordinates(
-      location.latitude,
-      location.longitude,
-    );
-    if (placemarks.isEmpty) return null;
-    final p = placemarks.first;
-
-    final subLocality = p.subLocality?.trim();
-    if (subLocality != null && subLocality.isNotEmpty) return subLocality;
-
-    final name = p.name?.trim();
-    if (name != null && name.isNotEmpty) return name;
-
-    return null;
-  } catch (_) {
-    return null;
+  final p = await ref.watch(_placemarkProvider.future);
+  if (p == null) return null;
+  for (final candidate in [p.subLocality, p.name, p.locality, p.subAdministrativeArea]) {
+    final v = candidate?.trim();
+    if (v != null && v.isNotEmpty && !RegExp(r'^[\d\s+]+$').hasMatch(v)) return v;
   }
+  return null;
+});
+
+/// اسم الدولة.
+final locationCountryNameProvider = FutureProvider<String?>((ref) async {
+  final p = await ref.watch(_placemarkProvider.future);
+  final v = p?.country?.trim();
+  return (v == null || v.isEmpty) ? null : v;
 });

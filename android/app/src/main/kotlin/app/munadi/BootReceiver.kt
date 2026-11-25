@@ -13,7 +13,16 @@ import androidx.work.WorkManager
 class BootReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        val action = intent.action ?: return
+        val shouldReschedule = when (action) {
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_LOCKED_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED -> true
+            else -> false
+        }
+        if (!shouldReschedule) return
         val work = OneTimeWorkRequestBuilder<AdhanRescheduleWorker>().build()
         WorkManager.getInstance(context).enqueue(work)
         AdhanRescheduleWorker.registerPeriodic(context)
