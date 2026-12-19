@@ -20,7 +20,9 @@ final locationProvider = FutureProvider<LocationParams?>((ref) async {
   final local = ref.watch(prayerTimesLocalDatasourceProvider);
   final timeZoneId = await DeviceTimeZone.resolve(refresh: true);
 
-  final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+  // خدمات Google قد لا تردّ أبداً (أثناء تحديثها مثلاً)، فلكل انتظار مهلة.
+  final serviceEnabled = await Geolocator.isLocationServiceEnabled()
+      .timeout(const Duration(seconds: 5), onTimeout: () => true);
   if (!serviceEnabled) return null;
 
   var permission = await Geolocator.checkPermission();
@@ -39,7 +41,9 @@ final locationProvider = FutureProvider<LocationParams?>((ref) async {
       ),
     );
   } catch (_) {
-    position = await Geolocator.getLastKnownPosition();
+    try {
+      position = await Geolocator.getLastKnownPosition().timeout(const Duration(seconds: 5));
+    } catch (_) {}
   }
 
   final cached = await local.getCachedLocation();
@@ -78,14 +82,47 @@ final locationProvider = FutureProvider<LocationParams?>((ref) async {
   return location;
 });
 
-/// الموقع الفعّال للحساب: الحالي أو آخر موقع محفوظ.
-final effectiveLocationProvider = FutureProvider<LocationParams?>((ref) async {
-  final current = await ref.watch(locationProvider.future);
-  if (current != null) return current;
-  final cached = await ref.watch(prayerTimesLocalDatasourceProvider).getCachedLocation();
-  if (cached == null) return null;
-  return cached.copyWith(timeZoneId: await DeviceTimeZone.resolve());
-});
+/// الموقع الفعّال للحساب: آخر موقع محفوظ فوراً، ثم الحالي عند وصوله.
+///
+/// لا تتغير القيمة (ولا يُعاد الحساب والجدولة) إلا إذا تحرك الجهاز فعلاً
+/// أو تغيّرت منطقته الزمنية أو دولته.
+final effectiveLocationProvider =
+    AsyncNotifierProvider<EffectiveLocationNotifier, LocationParams?>(EffectiveLocationNotifier.new);
+
+class EffectiveLocationNotifier extends AsyncNotifier<LocationParams?> {
+  /// مسافة لا تغيّر أوقات الصلاة بما يُلاحظ.
+  static const _samePlaceMeters = 500;
+
+  @override
+  Future<LocationParams?> build() async {
+    final local = ref.watch(prayerTimesLocalDatasourceProvider);
+    ref.listen(locationProvider, (_, next) {
+      if (next is AsyncData<LocationParams?>) _onLocation(next.value);
+    });
+    final cached = await local.getCachedLocation();
+    if (cached != null) {
+      return cached.copyWith(timeZoneId: await DeviceTimeZone.resolve(refresh: true));
+    }
+    // أول تشغيل: لا موقع محفوظ، فننتظر الموقع الحالي.
+    try {
+      return await ref.read(locationProvider.future);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _onLocation(LocationParams? fresh) async {
+    final old = await future;
+    final next = fresh ?? old?.copyWith(timeZoneId: await DeviceTimeZone.resolve());
+    if (next == null) return;
+    final same = old != null &&
+        old.timeZoneId == next.timeZoneId &&
+        old.countryCode == next.countryCode &&
+        Geolocator.distanceBetween(old.latitude, old.longitude, next.latitude, next.longitude) <
+            _samePlaceMeters;
+    if (!same) state = AsyncData(next);
+  }
+}
 
 /// بيانات العنوان (مرة واحدة لكل موقع).
 final _placemarkProvider = FutureProvider<Placemark?>((ref) async {

@@ -116,6 +116,7 @@ class RamadanScreen extends ConsumerWidget {
           const SizedBox(height: 12),
           times.when(
             skipLoadingOnRefresh: true,
+            skipLoadingOnReload: true,
             loading: () => const Padding(
               padding: EdgeInsets.all(32),
               child: Center(child: CircularProgressIndicator()),

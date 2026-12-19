@@ -27,6 +27,7 @@ class PrayerScheduleScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: Text(trText(context, 'جدول مواقيت الصلاة', 'Prayer timetable'))),
       body: async.when(
+        skipLoadingOnReload: true,
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('$e')),
         data: (list) => ListView(

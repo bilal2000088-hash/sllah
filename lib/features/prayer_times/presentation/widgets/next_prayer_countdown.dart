@@ -43,6 +43,7 @@ class _NextPrayerCountdownState extends ConsumerState<NextPrayerCountdown> {
 
     return async.when(
       skipLoadingOnRefresh: true,
+      skipLoadingOnReload: true,
       data: (data) {
         final next = data.next;
         final nextTime = data.nextTime;

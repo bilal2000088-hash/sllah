@@ -251,4 +251,13 @@ const Map<String, (String, String, String)> _tr = {
   'Turquoise': ('Pirus', 'Turkuaz', 'فیروزہ'),
   'Pearl': ('Mutiara', 'İnci', 'موتی'),
   'Black onyx': ('Oniks hitam', 'Siyah oniks', 'سیاہ عقیق'),
+  'New version of Munadi': ('Versi baru Munadi', 'Munadi’nin yeni sürümü', 'منادی کا نیا ورژن'),
+  'New features and fixes are waiting': ('Fitur dan perbaikan baru menanti', 'Yeni özellikler ve düzeltmeler sizi bekliyor', 'نئی خصوصیات اور اصلاحات دستیاب ہیں'),
+  'Downloading update': ('Mengunduh pembaruan', 'Güncelleme indiriliyor', 'اپ ڈیٹ ڈاؤن لوڈ ہو رہی ہے'),
+  'You can keep using the app': ('Anda tetap bisa memakai aplikasi', 'Uygulamayı kullanmaya devam edebilirsiniz', 'آپ ایپ استعمال کرتے رہ سکتے ہیں'),
+  'Update ready': ('Pembaruan siap', 'Güncelleme hazır', 'اپ ڈیٹ تیار ہے'),
+  'The app restarts for a few seconds': ('Aplikasi dimulai ulang beberapa detik', 'Uygulama birkaç saniyede yeniden başlar', 'ایپ چند سیکنڈ کے لیے دوبارہ شروع ہوگی'),
+  'Restart': ('Mulai ulang', 'Yeniden başlat', 'دوبارہ شروع کریں'),
+  'Update': ('Perbarui', 'Güncelle', 'اپ ڈیٹ کریں'),
+  'Later': ('Nanti', 'Daha sonra', 'بعد میں'),
 };

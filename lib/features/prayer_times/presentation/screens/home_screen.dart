@@ -8,6 +8,7 @@ import '../../../../l10n/app_localizations.dart';
 import '../../../../shared/providers/location_provider.dart';
 import '../../../../shared/widgets/shimmer_loading.dart';
 import '../../../adhkar/presentation/screens/adhkar_screen.dart';
+import '../../../app_update/update_banner.dart';
 import '../../../notifications/presentation/providers/notification_schedule_provider.dart';
 import '../../../ramadan/presentation/ramadan_screen.dart';
 import '../../../settings/data/calculation_methods_list.dart';
@@ -35,6 +36,9 @@ class HomeScreen extends ConsumerWidget {
     Future<void> refresh() async {
       ref.invalidate(locationProvider);
       ref.invalidate(notificationScheduleProvider);
+      try {
+        await ref.read(locationProvider.future);
+      } catch (_) {}
       await ref.read(prayerTimesForTodayProvider.future);
     }
 
@@ -53,10 +57,12 @@ class HomeScreen extends ConsumerWidget {
                   children: [
                     currentNextAsync.when(
                       skipLoadingOnRefresh: true,
+                      skipLoadingOnReload: true,
                       data: (_) => const NextPrayerCountdown(),
                       loading: () => const CountdownLoadingSkeleton(),
                       error: (e, _) => _ErrorBlock(error: e),
                     ),
+                    const UpdateBanner(),
                     if (locationAsync.hasValue && locationAsync.value == null) ...[
                       const SizedBox(height: 12),
                       _LocationBanner(onRetry: refresh),
@@ -64,6 +70,7 @@ class HomeScreen extends ConsumerWidget {
                     const SizedBox(height: 16),
                     prayerTimesAsync.when(
                       skipLoadingOnRefresh: true,
+                      skipLoadingOnReload: true,
                       data: (prayerTime) {
                         final cn = currentNextAsync.valueOrNull;
                         return PrayerTimetableCard(
