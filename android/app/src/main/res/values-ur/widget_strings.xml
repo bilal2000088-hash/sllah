@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_description">اگلی نماز، باقی وقت اور آج کے اوقات</string>
+    <string name="widget_open_app">اوقات دیکھنے کے لیے Munadi کھولیں</string>
+    <string name="widget_sample_next">اگلی نماز</string>
+    <string name="widget_sample_remaining">باقی</string>
+    <string name="widget_sample_fajr">فجر</string>
+    <string name="widget_sample_dhuhr">ظہر</string>
+    <string name="widget_sample_asr">عصر</string>
+    <string name="widget_sample_maghrib">مغرب</string>
+    <string name="widget_sample_isha">عشاء</string>
+    <string name="notification_action_update_location">مقام اپ ڈیٹ کریں</string>
+    <string name="notification_action_stop_adhan">اذان بند کریں</string>
+</resources>

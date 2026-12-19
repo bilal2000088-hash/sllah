@@ -6,7 +6,9 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/constants/app_constants.dart';
+import '../../../../core/l10n/tr_text.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../widget/widget_sync.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../shared/widgets/location_status_card.dart';
 import '../../../../shared/widgets/play_stop_sound_button.dart';
@@ -60,7 +62,7 @@ class SettingsScreen extends ConsumerWidget {
     String localeSubtitle() {
       if (localeCode == 'ar') return l10n.settingsLocaleAr;
       if (localeCode == 'en') return l10n.settingsLocaleEn;
-      return l10n.settingsLocaleSystem;
+      return kExtraLocales[localeCode] ?? l10n.settingsLocaleSystem;
     }
     String timeFormatSubtitle() =>
         timeFormat24 ? l10n.settingsTimeFormat24 : l10n.settingsTimeFormat12;
@@ -436,6 +438,27 @@ class SettingsScreen extends ConsumerWidget {
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(builder: (_) => const LocalePickerScreen()),
                   );
+                },
+              ),
+              _SettingsTile(
+                icon: Icons.widgets_rounded,
+                iconColor: AppColors.primary,
+                title: trText(context, 'ويدجت الشاشة الرئيسية', 'Home screen widget'),
+                subtitle: trText(context, 'الصلاة القادمة والعدّاد على شاشة هاتفك',
+                    'Next prayer and countdown on your home screen'),
+                trailing: Icons.arrow_forward_ios_rounded,
+                onTap: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  final hint = trText(
+                    context,
+                    'اضغط مطولاً على الشاشة الرئيسية، ثم «الأدوات»، واختر مُنادٍ.',
+                    'Long-press your home screen, tap Widgets, then choose Munadi.',
+                  );
+                  if (!await requestPinWidget()) {
+                    messenger.showSnackBar(
+                      SnackBar(content: Text(hint), behavior: SnackBarBehavior.floating),
+                    );
+                  }
                 },
               ),
               _SettingsTile(

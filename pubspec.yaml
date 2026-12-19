@@ -1,7 +1,7 @@
 name: sllah
 description: "مُنادٍ - أوقات الصلاة، الأذان، الأذكار، القرآن واتجاه القبلة."
 publish_to: 'none'
-version: 1.1.1+12
+version: 1.2.0+13
 
 environment:
   sdk: ^3.10.7

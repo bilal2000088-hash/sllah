@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/w_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    tools:ignore="HardcodedText"
+    android:background="@drawable/widget_background"
+    android:paddingHorizontal="16dp"
+    android:paddingVertical="12dp">
+
+    <TextView
+        android:id="@+id/w_empty"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:text="@string/widget_open_app"
+        android:textColor="@color/widget_text"
+        android:textSize="15sp"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/w_content"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center_vertical"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/w_label"
+                    style="@style/WidgetLabel"
+                    android:text="@string/widget_sample_next" />
+
+                <TextView
+                    android:id="@+id/w_next_name"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="@string/widget_sample_maghrib"
+                    android:textColor="@color/widget_accent"
+                    android:textSize="28sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="end"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/w_remaining_label"
+                    style="@style/WidgetLabel"
+                    android:text="@string/widget_sample_remaining" />
+
+                <Chronometer
+                    android:id="@+id/w_countdown"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFeatureSettings="tnum"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:textColor="@color/widget_text"
+                    android:textDirection="ltr"
+                    android:textSize="28sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginVertical="9dp"
+            android:background="@color/widget_divider" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <LinearLayout style="@style/WidgetSlot">
+
+                <TextView android:id="@+id/w_name0" style="@style/WidgetSlotName" android:text="@string/widget_sample_fajr" />
+
+                <TextView android:id="@+id/w_time0" style="@style/WidgetSlotTime" android:text="5:30" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/WidgetSlot">
+
+                <TextView android:id="@+id/w_name1" style="@style/WidgetSlotName" android:text="@string/widget_sample_dhuhr" />
+
+                <TextView android:id="@+id/w_time1" style="@style/WidgetSlotTime" android:text="12:34" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/WidgetSlot">
+
+                <TextView android:id="@+id/w_name2" style="@style/WidgetSlotName" android:text="@string/widget_sample_asr" />
+
+                <TextView android:id="@+id/w_time2" style="@style/WidgetSlotTime" android:text="3:54" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/WidgetSlot">
+
+                <TextView android:id="@+id/w_name3" style="@style/WidgetSlotName" android:text="@string/widget_sample_maghrib" />
+
+                <TextView android:id="@+id/w_time3" style="@style/WidgetSlotTime" android:text="6:22" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/WidgetSlot">
+
+                <TextView android:id="@+id/w_name4" style="@style/WidgetSlotName" android:text="@string/widget_sample_isha" />
+
+                <TextView android:id="@+id/w_time4" style="@style/WidgetSlotTime" android:text="8:22" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

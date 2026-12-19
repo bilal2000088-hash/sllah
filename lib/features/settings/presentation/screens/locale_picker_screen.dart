@@ -4,7 +4,14 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../providers/settings_provider.dart';
 
-/// اختيار لغة التطبيق: عربي، إنجليزي، تلقائي (حسب الجهاز).
+/// لغات تُعرض باسمها الأصلي ليعرفها أصحابها مهما كانت لغة الواجهة.
+const Map<String, String> kExtraLocales = {
+  'id': 'Bahasa Indonesia',
+  'tr': 'Türkçe',
+  'ur': 'اردو',
+};
+
+/// اختيار لغة التطبيق، أو تلقائي (حسب الجهاز).
 class LocalePickerScreen extends ConsumerWidget {
   const LocalePickerScreen({super.key});
 
@@ -17,6 +24,7 @@ class LocalePickerScreen extends ConsumerWidget {
       (code: 'system', title: l10n.localeSystem),
       (code: 'ar', title: l10n.localeAr),
       (code: 'en', title: l10n.localeEn),
+      for (final e in kExtraLocales.entries) (code: e.key, title: e.value),
     ];
 
     return Scaffold(

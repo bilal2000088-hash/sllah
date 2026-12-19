@@ -23,6 +23,7 @@ class BootReceiver : BroadcastReceiver() {
             else -> false
         }
         if (!shouldReschedule) return
+        PrayerWidgetProvider.refresh(context)
         val work = OneTimeWorkRequestBuilder<AdhanRescheduleWorker>().build()
         WorkManager.getInstance(context).enqueue(work)
         AdhanRescheduleWorker.registerPeriodic(context)

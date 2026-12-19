@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/l10n/tr_text.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../notifications/presentation/providers/notification_schedule_provider.dart';
 import '../../../prayer_times/presentation/providers/prayer_times_provider.dart';
@@ -23,9 +24,7 @@ class CalculationMethodScreen extends ConsumerWidget {
         .valueOrNull;
 
     final description = selectedId == 'auto'
-        ? (isAr
-              ? 'يتم اختيار الجهة الرسمية لحساب الأوقات تلقائياً حسب دولتك.'
-              : 'The official calculation authority is chosen automatically for your country.')
+        ? (trText(context, 'يتم اختيار الجهة الرسمية لحساب الأوقات تلقائياً حسب دولتك.', 'The official calculation authority is chosen automatically for your country.'))
         : l10n.calcDescription;
 
     void refreshAll() {
@@ -56,7 +55,7 @@ class CalculationMethodScreen extends ConsumerWidget {
                       if (selectedId == 'auto' && effectiveId != null) ...[
                         const SizedBox(height: 8),
                         Text(
-                          '${isAr ? 'الطريقة المستخدمة الآن' : 'Currently using'}: '
+                          '${trText(context, 'الطريقة المستخدمة الآن', 'Currently using')}: '
                           '${getCalculationMethodDisplayName(effectiveId, isAr)}',
                           style: theme.textTheme.labelLarge?.copyWith(
                             color: scheme.primary,
@@ -71,7 +70,7 @@ class CalculationMethodScreen extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 20),
-          _SectionLabel(isAr ? 'حساب وقت العصر' : 'Asr calculation'),
+          _SectionLabel(trText(context, 'حساب وقت العصر', 'Asr calculation')),
           Card(
             child: RadioGroup<bool>(
               groupValue: hanafi,
@@ -85,20 +84,18 @@ class CalculationMethodScreen extends ConsumerWidget {
                   RadioListTile<bool>(
                     value: false,
                     title: Text(
-                      isAr
-                          ? 'الجمهور (شافعي، مالكي، حنبلي)'
-                          : 'Standard (Shafi, Maliki, Hanbali)',
+                      trText(context, 'الجمهور (شافعي، مالكي، حنبلي)', 'Standard (Shafi, Maliki, Hanbali)'),
                     ),
                     subtitle: Text(
-                      isAr ? 'ظل الشيء مثله' : 'Shadow length = 1×',
+                      trText(context, 'ظل الشيء مثله', 'Shadow length = 1×'),
                     ),
                   ),
                   const Divider(height: 1, indent: 16, endIndent: 16),
                   RadioListTile<bool>(
                     value: true,
-                    title: Text(isAr ? 'الحنفي' : 'Hanafi'),
+                    title: Text(trText(context, 'الحنفي', 'Hanafi')),
                     subtitle: Text(
-                      isAr ? 'ظل الشيء مثليه' : 'Shadow length = 2×',
+                      trText(context, 'ظل الشيء مثليه', 'Shadow length = 2×'),
                     ),
                   ),
                 ],
@@ -106,7 +103,7 @@ class CalculationMethodScreen extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 20),
-          _SectionLabel(isAr ? 'طريقة الحساب' : 'Calculation method'),
+          _SectionLabel(trText(context, 'طريقة الحساب', 'Calculation method')),
           Card(
             child: Column(
               children: [

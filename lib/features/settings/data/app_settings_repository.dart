@@ -14,6 +14,8 @@ const String _keyCalculationMethod = 'settings_calculation_method'; // muslimWor
 const String _keyAsrHanafi = 'settings_asr_hanafi'; // true = المذهب الحنفي لصلاة العصر
 const String _keyPreAdhanMinutes = 'settings_pre_adhan_minutes'; // 0 = إيقاف
 const String _keyKahfReminder = 'settings_kahf_reminder';
+const String _keySuhoorMinutes = 'settings_suhoor_minutes'; // 0 = إيقاف
+const String _keyRamadanAdjust = 'settings_ramadan_adjust'; // -1, 0, 1
 const String _keyLaunchCount = 'app_launch_count';
 const String _keyRatePromptDone = 'app_rate_prompt_done';
 
@@ -120,6 +122,18 @@ class AppSettingsRepository {
   // ——— تذكير سورة الكهف يوم الجمعة (مفعل افتراضياً) ———
   bool get kahfReminder => _prefs.getBool(_keyKahfReminder) ?? true;
   Future<void> setKahfReminder(bool value) => _prefs.setBool(_keyKahfReminder, value);
+
+  // ——— رمضان: تنبيه السحور (دقائق قبل الفجر، 0 = إيقاف) وإزاحة بداية الشهر ———
+  static const List<int> suhoorOptions = [0, 30, 45, 60, 90];
+  int get suhoorMinutes {
+    final v = _prefs.getInt(_keySuhoorMinutes) ?? 45;
+    return suhoorOptions.contains(v) ? v : 45;
+  }
+  Future<void> setSuhoorMinutes(int value) => _prefs.setInt(_keySuhoorMinutes, value);
+
+  /// بداية رمضان قد تختلف يوماً عن تقويم أم القرى حسب إعلان البلد.
+  int get ramadanAdjust => (_prefs.getInt(_keyRamadanAdjust) ?? 0).clamp(-1, 1);
+  Future<void> setRamadanAdjust(int value) => _prefs.setInt(_keyRamadanAdjust, value.clamp(-1, 1));
 
   // ——— طلب التقييم: عدد مرات فتح التطبيق، وهل عُرض الطلب ———
   int get launchCount => _prefs.getInt(_keyLaunchCount) ?? 0;

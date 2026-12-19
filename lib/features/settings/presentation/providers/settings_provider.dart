@@ -213,3 +213,25 @@ class KahfReminderNotifier extends StateNotifier<bool> {
     state = value;
   }
 }
+
+// ——— رمضان: تنبيه السحور وإزاحة بداية الشهر ———
+final suhoorMinutesProvider = StateNotifierProvider<IntSettingNotifier, int>((ref) {
+  final repo = ref.watch(appSettingsRepositoryProvider);
+  return IntSettingNotifier(repo.suhoorMinutes, repo.setSuhoorMinutes);
+});
+
+final ramadanAdjustProvider = StateNotifierProvider<IntSettingNotifier, int>((ref) {
+  final repo = ref.watch(appSettingsRepositoryProvider);
+  return IntSettingNotifier(repo.ramadanAdjust, repo.setRamadanAdjust);
+});
+
+class IntSettingNotifier extends StateNotifier<int> {
+  IntSettingNotifier(super.state, this._save);
+
+  final Future<void> Function(int) _save;
+
+  Future<void> set(int value) async {
+    await _save(value);
+    state = value;
+  }
+}

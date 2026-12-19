@@ -32,6 +32,8 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val TAG = "MainActivity"
+        private val scheduleExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        private val mainHandler = Handler(Looper.getMainLooper())
         private const val REQUEST_CODE_POST_NOTIFICATIONS = 3300
         private const val CHANNEL_ADHAN = "app.munadi/adhan"
         private const val CHANNEL_SOUND = "app.munadi/sound"
@@ -110,6 +112,24 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /**
+     * ضبط عشرات المنبهات قد يستغرق ثواني (وينتظر AdhanRescheduleWorker إن كان يعمل)،
+     * فلا يُنفَّذ على خيط الواجهة. خيط واحد حتى يبقى ترتيب الطلبات كما أرسله Flutter.
+     */
+    private fun inBackground(result: MethodChannel.Result, work: () -> Unit) {
+        scheduleExecutor.execute {
+            val error = runCatching(work).exceptionOrNull()
+            mainHandler.post {
+                if (error == null) {
+                    result.success(true)
+                } else {
+                    Log.e(TAG, "schedule failed", error)
+                    result.error("SCHEDULE_FAILED", error.message, null)
+                }
+            }
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL_ADHAN).setMethodCallHandler { call, result ->
@@ -119,8 +139,7 @@ class MainActivity : FlutterActivity() {
                     val timeFormat24 = call.argument<Boolean>("timeFormat24") ?: false
                     val volume = (call.argument<Number>("volume"))?.toFloat()?.coerceIn(0f, 1f) ?: 1f
                     if (json != null) {
-                        saveAndScheduleAdhan(json, timeFormat24, volume)
-                        result.success(true)
+                        inBackground(result) { saveAndScheduleAdhan(json, timeFormat24, volume) }
                     } else {
                         result.success(false)
                     }
@@ -129,19 +148,21 @@ class MainActivity : FlutterActivity() {
                     result.success(java.util.TimeZone.getDefault().id)
                 }
                 "clearAdhanSchedule" -> {
-                    AdhanAlarmScheduler.clearAll(applicationContext)
-                    result.success(true)
+                    inBackground(result) { AdhanAlarmScheduler.clearAll(applicationContext) }
                 }
                 "saveAndScheduleReminders" -> {
                     val json = call.argument<String>("schedule") ?: "[]"
-                    ReminderScheduler.saveAndApply(applicationContext, json)
-                    result.success(true)
+                    inBackground(result) { ReminderScheduler.saveAndApply(applicationContext, json) }
                 }
+                "saveWidgetSchedule" -> {
+                    val json = call.argument<String>("schedule")
+                    inBackground(result) { if (json != null) PrayerWidgetProvider.save(applicationContext, json) }
+                }
+                "requestPinWidget" -> result.success(PrayerWidgetProvider.requestPin(applicationContext))
                 "saveAndScheduleAdhkar" -> {
                     val json = call.argument<String>("schedule")
                     if (json != null) {
-                        saveAndScheduleAdhkar(json)
-                        result.success(true)
+                        inBackground(result) { saveAndScheduleAdhkar(json) }
                     } else {
                         result.success(false)
                     }

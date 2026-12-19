@@ -7,6 +7,7 @@ import '../../../../shared/providers/location_provider.dart';
 import '../../../adhkar/domain/entities/dhikr_category.dart';
 import '../../../adhkar/presentation/providers/adhkar_provider.dart';
 import '../../../prayer_times/presentation/providers/prayer_times_provider.dart';
+import '../../../ramadan/data/ramadan_calendar.dart';
 import '../../../settings/presentation/providers/settings_provider.dart';
 import '../../data/adhkar_preference.dart';
 import '../../data/notification_service.dart';
@@ -67,6 +68,8 @@ final notificationScheduleProvider = FutureProvider<void>((ref) async {
   final adhkarEnabled = ref.watch(adhkarNotificationsEnabledProvider);
   final preAdhanMinutes = ref.watch(preAdhanMinutesProvider);
   final kahfReminderEnabled = ref.watch(kahfReminderProvider);
+  final suhoorMinutes = ref.watch(suhoorMinutesProvider);
+  final ramadan = ramadanFor(DateTime.now(), adjust: ref.watch(ramadanAdjustProvider));
   if (!adhanEnabled && !adhkarEnabled) {
     await NotificationService.instance.cancelAll();
     await NotificationService.clearAdhanViaNative();
@@ -209,5 +212,11 @@ final notificationScheduleProvider = FutureProvider<void>((ref) async {
     volume: volume,
     preAdhanMinutes: preAdhanMinutes,
     kahfReminderEnabled: kahfReminderEnabled,
+    // الجدول يغطي سنة، فتُضبط تنبيهات السحور لرمضان القادم كاملاً مسبقاً.
+    suhoorFajrTimes: [
+      for (final day in monthTimes)
+        if (ramadan.contains(day.date)) day.prayers.first.time,
+    ],
+    suhoorMinutes: suhoorMinutes,
   );
 });

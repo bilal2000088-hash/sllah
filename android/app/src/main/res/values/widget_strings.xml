@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_description">Next prayer, countdown and today’s times</string>
+    <string name="widget_open_app">Open Munadi to show prayer times</string>
+    <string name="widget_sample_next">Next prayer</string>
+    <string name="widget_sample_remaining">Remaining</string>
+    <string name="widget_sample_fajr">Fajr</string>
+    <string name="widget_sample_dhuhr">Dhuhr</string>
+    <string name="widget_sample_asr">Asr</string>
+    <string name="widget_sample_maghrib">Maghrib</string>
+    <string name="widget_sample_isha">Isha</string>
+</resources>

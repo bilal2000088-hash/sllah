@@ -729,6 +729,7 @@ class NotificationService {
   /// معرفات تنبيهات قبل الأذان وتذكير الكهف (نطاق منفصل عن الأذان والأذكار).
   static const int _reminderIdStart = 600;
   static const int _kahfIdStart = 690;
+  static const int _suhoorIdStart = 700;
 
   /// عدد الأيام التي تُجدول لها تنبيهات قبل الأذان (تُجدَّد عند كل فتح للتطبيق).
   static const int preAdhanScheduleDays = 14;
@@ -743,6 +744,8 @@ class NotificationService {
     required bool kahfEnabled,
     required DateTime now,
     int Function(DateTime)? toEpochMs,
+    List<DateTime> suhoorFajrTimes = const [],
+    int suhoorMinutes = 0,
   }) {
     final epoch = toEpochMs ?? (DateTime d) => d.millisecondsSinceEpoch;
     final list = <Map<String, dynamic>>[];
@@ -777,6 +780,19 @@ class NotificationService {
         day = DateTime(day.year, day.month, day.day + 1, 9);
       }
     }
+    if (suhoorMinutes > 0) {
+      var id = _suhoorIdStart;
+      for (final fajr in suhoorFajrTimes) {
+        final at = fajr.subtract(Duration(minutes: suhoorMinutes));
+        if (!at.isAfter(now)) continue;
+        list.add({
+          'id': id++,
+          'title': 'وقت السحور 🌙',
+          'body': 'بقي $suhoorMinutes دقيقة على أذان الفجر. «تسحّروا فإن في السحور بركة»',
+          'epochMs': epoch(at),
+        });
+      }
+    }
     return list;
   }
 
@@ -786,6 +802,8 @@ class NotificationService {
     required String? timeZoneId,
     required int preAdhanMinutes,
     required bool kahfEnabled,
+    List<DateTime> suhoorFajrTimes = const [],
+    int suhoorMinutes = 0,
   }) async {
     if (!Platform.isAndroid) return;
     final tzLocation = timeZoneId != null ? tz.getLocation(timeZoneId) : tz.local;
@@ -795,6 +813,8 @@ class NotificationService {
       kahfEnabled: kahfEnabled,
       now: DateTime.now(),
       toEpochMs: (d) => tz.TZDateTime.from(d, tzLocation).millisecondsSinceEpoch,
+      suhoorFajrTimes: suhoorFajrTimes,
+      suhoorMinutes: suhoorMinutes,
     );
     try {
       await MethodChannel(_kAdhanChannel).invokeMethod<bool>(
@@ -848,6 +868,8 @@ class NotificationService {
     double volume = 1.0,
     int preAdhanMinutes = 0,
     bool kahfReminderEnabled = false,
+    List<DateTime> suhoorFajrTimes = const [],
+    int suhoorMinutes = 0,
   }) async {
     final ns = NotificationService.instance;
     await ns.cancelAll();
@@ -950,6 +972,8 @@ class NotificationService {
       timeZoneId: timeZoneId,
       preAdhanMinutes: preAdhanMinutes,
       kahfEnabled: kahfReminderEnabled,
+      suhoorFajrTimes: suhoorFajrTimes,
+      suhoorMinutes: suhoorMinutes,
     );
   }
 

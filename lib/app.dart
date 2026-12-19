@@ -12,9 +12,7 @@
     Widget build(BuildContext context, WidgetRef ref) {
       final themeMode = ref.watch(themeModeProvider);
       final localeCode = ref.watch(localeCodeProvider);
-      final locale = localeCode == 'system'
-          ? null
-          : (localeCode == 'ar' ? const Locale('ar') : const Locale('en'));
+      final locale = localeCode == 'system' ? null : Locale(localeCode);
 
       return MaterialApp(
         title: 'مُنادٍ',
@@ -25,6 +23,15 @@
         locale: locale,
         supportedLocales: AppLocalizations.supportedLocales,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
+        builder: (context, child) {
+          final lang = Localizations.localeOf(context).languageCode;
+          if (!AppTheme.needsExtendedFont(lang)) return child!;
+          final dark = Theme.of(context).brightness == Brightness.dark;
+          return Theme(
+            data: dark ? AppTheme.extendedDark : AppTheme.extendedLight,
+            child: child!,
+          );
+        },
         home: const SplashScreen(),
       );
     }

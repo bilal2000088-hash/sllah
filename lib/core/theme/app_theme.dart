@@ -10,7 +10,12 @@ class AppTheme {
   static ThemeData get light => _build(Brightness.light);
   static ThemeData get dark => _build(Brightness.dark);
 
-  static ThemeData _build(Brightness brightness) {
+  /// خط تجوال لا يحوي حروف التركية (ş ğ İ) ولا الأردية (ے ں ہ)، وخط القاهرة يحويها.
+  static bool needsExtendedFont(String lang) => lang == 'tr' || lang == 'ur';
+  static final ThemeData extendedLight = _build(Brightness.light, extendedFont: true);
+  static final ThemeData extendedDark = _build(Brightness.dark, extendedFont: true);
+
+  static ThemeData _build(Brightness brightness, {bool extendedFont = false}) {
     final isDark = brightness == Brightness.dark;
 
     final scheme = ColorScheme.fromSeed(
@@ -36,7 +41,10 @@ class AppTheme {
     );
 
     final base = ThemeData(useMaterial3: true, brightness: brightness, colorScheme: scheme);
-    final textTheme = GoogleFonts.tajawalTextTheme(base.textTheme).apply(
+    final textTheme = (extendedFont
+            ? GoogleFonts.cairoTextTheme(base.textTheme)
+            : GoogleFonts.tajawalTextTheme(base.textTheme))
+        .apply(
       bodyColor: scheme.onSurface,
       displayColor: scheme.onSurface,
     );

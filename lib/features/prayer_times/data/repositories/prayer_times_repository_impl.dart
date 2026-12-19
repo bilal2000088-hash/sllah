@@ -1,5 +1,6 @@
 import 'package:adhan_dart/adhan_dart.dart' hide Prayer;
 import 'package:adhan_dart/adhan_dart.dart' as adhan show Prayer;
+import '../../../ramadan/data/ramadan_calendar.dart';
 import '../../../../core/constants/app_constants.dart';
 import '../../../settings/data/app_settings_repository.dart';
 import '../../domain/entities/prayer.dart' as domain;
@@ -207,10 +208,28 @@ class PrayerTimesRepositoryImpl implements PrayerTimesRepository {
   @override
   Future<PrayerTime> getPrayerTimes(DateTime date, LocationParams? location) async {
     final loc = await _resolveLocation(location);
-    return _compute(DateTime(date.year, date.month, date.day), loc, _paramsFor(loc));
+    return _compute(
+      DateTime(date.year, date.month, date.day),
+      loc,
+      _paramsFor(loc),
+      ishaExtra: _ramadanIshaExtra(loc),
+    );
   }
 
-  PrayerTime _compute(DateTime day, LocationParams loc, CalculationParameters params) {
+  /// تقويم أم القرى يجعل العشاء بعد المغرب بـ 120 دقيقة في رمضان (90 في بقية السنة).
+  /// يعيد دالة تعطي الدقائق الإضافية لكل يوم؛ صفر لبقية طرق الحساب.
+  int Function(DateTime day) _ramadanIshaExtra(LocationParams loc) {
+    if (effectiveMethodId(loc) != 'ummAlQura') return (_) => 0;
+    final adjust = _settings.ramadanAdjust;
+    return (day) => ramadanFor(day, adjust: adjust).contains(day) ? 30 : 0;
+  }
+
+  PrayerTime _compute(
+    DateTime day,
+    LocationParams loc,
+    CalculationParameters params, {
+    required int Function(DateTime day) ishaExtra,
+  }) {
     final prayerTimes = PrayerTimes(
       coordinates: Coordinates(loc.latitude, loc.longitude),
       date: day,
@@ -227,7 +246,7 @@ class PrayerTimesRepositoryImpl implements PrayerTimesRepository {
       domain.Prayer(type: domain.PrayerType.dhuhr, time: local(prayerTimes.dhuhr)),
       domain.Prayer(type: domain.PrayerType.asr, time: local(prayerTimes.asr)),
       domain.Prayer(type: domain.PrayerType.maghrib, time: local(prayerTimes.maghrib)),
-      domain.Prayer(type: domain.PrayerType.isha, time: local(prayerTimes.isha)),
+      domain.Prayer(type: domain.PrayerType.isha, time: local(prayerTimes.isha).add(Duration(minutes: ishaExtra(day)))),
     ];
 
     return PrayerTime(
@@ -245,9 +264,15 @@ class PrayerTimesRepositoryImpl implements PrayerTimesRepository {
   ) async {
     final loc = await _resolveLocation(location);
     final params = _paramsFor(loc);
+    final ishaExtra = _ramadanIshaExtra(loc);
     final result = <PrayerTime>[];
     for (var i = 0; i < days; i++) {
-      result.add(_compute(DateTime(start.year, start.month, start.day + i), loc, params));
+      result.add(_compute(
+        DateTime(start.year, start.month, start.day + i),
+        loc,
+        params,
+        ishaExtra: ishaExtra,
+      ));
     }
     return result;
   }

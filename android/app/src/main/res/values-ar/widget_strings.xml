@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_description">الصلاة القادمة والوقت المتبقي ومواقيت اليوم</string>
+    <string name="widget_open_app">افتح مُنادٍ لعرض المواقيت</string>
+    <string name="widget_sample_next">الصلاة القادمة</string>
+    <string name="widget_sample_remaining">متبقٍ</string>
+    <string name="widget_sample_fajr">الفجر</string>
+    <string name="widget_sample_dhuhr">الظهر</string>
+    <string name="widget_sample_asr">العصر</string>
+    <string name="widget_sample_maghrib">المغرب</string>
+    <string name="widget_sample_isha">العشاء</string>
+</resources>

@@ -42,7 +42,7 @@ object ReminderScheduler {
         if (manager.getNotificationChannel(CHANNEL_ID) != null) return
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "تنبيهات الصلاة", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "تنبيه قبل الأذان وتذكير سورة الكهف يوم الجمعة"
+                description = "تنبيه قبل الأذان، وقت السحور، وتذكير سورة الكهف يوم الجمعة"
                 enableVibration(true)
             }
         )

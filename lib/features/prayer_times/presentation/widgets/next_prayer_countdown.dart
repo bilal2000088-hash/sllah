@@ -233,9 +233,15 @@ class _HeaderRow extends StatelessWidget {
     final now = DateTime.now();
     final gregorian =
         DateFormat(lang == 'ar' ? 'EEEE، d MMMM' : 'EEEE, d MMMM', lang).format(now);
-    HijriDate.setLocal(lang == 'ar' ? 'ar' : 'en');
+    HijriDate.setLocal(lang);
     final hijri = HijriDate.now();
-    final hijriStr = '${hijri.toFormat('dd MMMM yyyy')} ${lang == 'ar' ? 'هـ' : 'AH'}';
+    final hijriStr = '${hijri.toFormat('dd MMMM yyyy')} ${switch (lang) {
+      'ar' => 'هـ',
+      'ur' => 'ھ',
+      'id' => 'H',
+      'tr' => 'H.',
+      _ => 'AH',
+    }}';
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,

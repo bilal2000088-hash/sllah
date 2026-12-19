@@ -1,11 +1,15 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/l10n/tr_text.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../shared/providers/shared_preferences_provider.dart';
+import '../../../ramadan/presentation/khatma_screen.dart';
 import '../../data/quran_page_position_datasource.dart';
 import '../../data/surahs_data.dart';
+import 'bookmarks_screen.dart';
+import 'hifz_screen.dart';
 import 'surah_reader_screen.dart';
 
 /// فهرس المصحف: لوحة عنوان مع «متابعة القراءة»، بحث، وقائمة السور بأرقام في نجمة ثمانية.
@@ -25,13 +29,11 @@ class _QuranScreenState extends ConsumerState<QuranScreen> {
   late final QuranPagePositionDatasource _positions =
       QuranPagePositionDatasource(ref.read(sharedPreferencesProvider));
 
-  Future<void> _open(SurahInfo surah) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            SurahReaderScreen(surah: surah, positionDatasource: _positions),
-      ),
-    );
+  Future<void> _open(SurahInfo surah) =>
+      _push(SurahReaderScreen(surah: surah, positionDatasource: _positions));
+
+  Future<void> _push(Widget screen) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
     // تحديث بطاقة «متابعة القراءة» بعد العودة.
     if (mounted) setState(() {});
   }
@@ -79,12 +81,43 @@ class _QuranScreenState extends ConsumerState<QuranScreen> {
           ),
           SliverToBoxAdapter(
             child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              child: Row(
+                children: [
+                  for (final (i, (icon, label, screen)) in [
+                    (
+                      Icons.bookmark_rounded,
+                      trText(context, 'العلامات', 'Bookmarks'),
+                      const BookmarksScreen() as Widget,
+                    ),
+                    (
+                      Icons.psychology_rounded,
+                      trText(context, 'خطة الحفظ', 'Memorization plan'),
+                      const HifzScreen(),
+                    ),
+                    (
+                      Icons.event_available_rounded,
+                      trText(context, 'الختمة', 'Khatma'),
+                      const KhatmaScreen(),
+                    ),
+                  ].indexed) ...[
+                    if (i > 0) const SizedBox(width: 10),
+                    Expanded(
+                      child: _Shortcut(icon: icon, label: label, onTap: () => _push(screen)),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
               child: TextField(
                 onChanged: (v) => setState(() => _query = v),
                 textInputAction: TextInputAction.search,
                 decoration: InputDecoration(
-                  hintText: _tr(
+                  hintText: trText(
                     context,
                     'ابحث باسم السورة أو رقمها',
                     'Search by surah name or number',
@@ -118,7 +151,7 @@ class _QuranScreenState extends ConsumerState<QuranScreen> {
               hasScrollBody: false,
               child: Center(
                 child: Text(
-                  _tr(context, 'لا توجد سورة بهذا الاسم', 'No matching surah'),
+                  trText(context, 'لا توجد سورة بهذا الاسم', 'No matching surah'),
                   style: TextStyle(color: _ink.withValues(alpha: 0.6)),
                 ),
               ),
@@ -147,8 +180,50 @@ class _QuranScreenState extends ConsumerState<QuranScreen> {
   }
 }
 
-String _tr(BuildContext context, String ar, String en) =>
-    Localizations.localeOf(context).languageCode == 'ar' ? ar : en;
+class _Shortcut extends StatelessWidget {
+  const _Shortcut({required this.icon, required this.label, required this.onTap});
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  static const Color _gold = Color(0xFF9A7B3C);
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white.withValues(alpha: 0.7),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: _gold.withValues(alpha: 0.25)),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
+          child: Column(
+            children: [
+              Icon(icon, color: _gold),
+              const SizedBox(height: 6),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF1F1B16),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 String _arabicDigits(int n) => n
     .toString()
@@ -249,12 +324,12 @@ class _Header extends StatelessWidget {
                             children: [
                               Text(
                                 lastSurah == null
-                                    ? _tr(
+                                    ? trText(
                                         context,
                                         'ابدأ القراءة',
                                         'Start reading',
                                       )
-                                    : _tr(
+                                    : trText(
                                         context,
                                         'متابعة القراءة',
                                         'Continue reading',
@@ -266,12 +341,12 @@ class _Header extends StatelessWidget {
                               ),
                               Text(
                                 lastSurah == null
-                                    ? _tr(
+                                    ? trText(
                                         context,
                                         'اختر سورة من الفهرس',
                                         'Pick a surah below',
                                       )
-                                    : '${_tr(context, 'سورة', 'Surah')} ${lastSurah!.nameAr} • ${_tr(context, 'صفحة', 'page')} ${_arabicDigits(lastPage + 1)}',
+                                    : '${trText(context, 'سورة', 'Surah')} ${lastSurah!.nameAr} • ${trText(context, 'صفحة', 'page')} ${_arabicDigits(lastPage + 1)}',
                                 style: const TextStyle(
                                   fontFamily: 'Amiri',
                                   fontSize: 18,
@@ -373,7 +448,7 @@ class _SurahRow extends StatelessWidget {
                       const SizedBox(width: 4),
                       Flexible(
                         child: Text(
-                          '${surah.nameEn} • ${medinan ? _tr(context, 'مدنية', 'Medinan') : _tr(context, 'مكية', 'Meccan')} • '
+                          '${surah.nameEn} • ${medinan ? trText(context, 'مدنية', 'Medinan') : trText(context, 'مكية', 'Meccan')} • '
                           '${surah.versesCount} $verseLabel',
                           style: TextStyle(
                             fontSize: 12,

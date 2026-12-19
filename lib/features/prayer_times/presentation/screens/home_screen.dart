@@ -9,8 +9,11 @@ import '../../../../shared/providers/location_provider.dart';
 import '../../../../shared/widgets/shimmer_loading.dart';
 import '../../../adhkar/presentation/screens/adhkar_screen.dart';
 import '../../../notifications/presentation/providers/notification_schedule_provider.dart';
+import '../../../ramadan/presentation/ramadan_screen.dart';
 import '../../../settings/data/calculation_methods_list.dart';
 import '../../../settings/presentation/screens/calculation_method_screen.dart';
+import '../../../tracker/presentation/tracker_screen.dart';
+import '../../../widget/widget_sync.dart';
 import '../providers/prayer_times_provider.dart';
 import '../widgets/countdown_loading_skeleton.dart';
 import '../widgets/next_prayer_countdown.dart';
@@ -27,6 +30,7 @@ class HomeScreen extends ConsumerWidget {
     final currentNextAsync = ref.watch(currentAndNextPrayerProvider);
     final locationAsync = ref.watch(locationProvider);
     ref.watch(notificationScheduleProvider);
+    ref.watch(widgetSyncProvider);
 
     Future<void> refresh() async {
       ref.invalidate(locationProvider);
@@ -70,6 +74,22 @@ class HomeScreen extends ConsumerWidget {
                       },
                       loading: () => const _TimetableSkeleton(),
                       error: (e, _) => _ErrorBlock(error: e),
+                    ),
+                    const SizedBox(height: 12),
+                    const _TrackerTile(),
+                    const SizedBox(height: 12),
+                    _ActionTile(
+                      icon: Icons.nightlight_round,
+                      color: AppColors.isha,
+                      title: trText(context, 'رمضان', 'Ramadan'),
+                      subtitle: trText(
+                        context,
+                        'الإمساكية وعدّاد الإفطار وتنبيه السحور',
+                        'Imsakiya, iftar countdown and suhoor alert',
+                      ),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(builder: (_) => const RamadanScreen()),
+                      ),
                     ),
                     const SizedBox(height: 12),
                     _ActionTile(
@@ -162,6 +182,28 @@ class _TopBar extends StatelessWidget {
             },
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _TrackerTile extends ConsumerWidget {
+  const _TrackerTile();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final done = ref.watch(prayerLogProvider).doneCount(ref.watch(currentDayProvider));
+    return _ActionTile(
+      icon: Icons.task_alt_rounded,
+      color: AppColors.asr,
+      title: trText(context, 'متابعة الصلوات', 'Prayer tracker'),
+      subtitle: trText(
+        context,
+        'سجّلت اليوم {n} من 5',
+        '{n} of 5 prayers logged today',
+      ).replaceAll('{n}', '$done'),
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => const TrackerScreen()),
       ),
     );
   }
@@ -293,7 +335,7 @@ class _MethodFooter extends ConsumerWidget {
         ),
         icon: const Icon(Icons.tune_rounded, size: 18),
         label: Text(
-          '${isAr ? 'طريقة الحساب' : 'Method'}: ${getCalculationMethodDisplayName(methodId, isAr)}',
+          '${trText(context, 'طريقة الحساب', 'Method')}: ${getCalculationMethodDisplayName(methodId, isAr)}',
           style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
         ),
       ),

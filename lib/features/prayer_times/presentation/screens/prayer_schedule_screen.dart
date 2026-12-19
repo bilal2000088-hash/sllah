@@ -155,7 +155,7 @@ class _DayRow extends ConsumerWidget {
     final lang = Localizations.localeOf(context).languageCode;
     final use24 = ref.watch(timeFormat24Provider);
     final fmt = DateFormat(use24 ? 'HH:mm' : 'h:mm', lang);
-    HijriDate.setLocal(lang == 'ar' ? 'ar' : 'en');
+    HijriDate.setLocal(lang);
     final hijri = HijriDate.fromDate(day.date);
 
     final times = [

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_description">Salat berikutnya, hitung mundur, dan jadwal hari ini</string>
+    <string name="widget_open_app">Buka Munadi untuk menampilkan waktu salat</string>
+    <string name="widget_sample_next">Salat berikutnya</string>
+    <string name="widget_sample_remaining">Tersisa</string>
+    <string name="widget_sample_fajr">Subuh</string>
+    <string name="widget_sample_dhuhr">Zuhur</string>
+    <string name="widget_sample_asr">Asar</string>
+    <string name="widget_sample_maghrib">Magrib</string>
+    <string name="widget_sample_isha">Isya</string>
+    <string name="notification_action_update_location">Perbarui lokasi</string>
+    <string name="notification_action_stop_adhan">Hentikan azan</string>
+</resources>

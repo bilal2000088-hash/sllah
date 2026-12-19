@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_description">Sonraki namaz, geri sayım ve bugünün vakitleri</string>
+    <string name="widget_open_app">Vakitleri görmek için Munadi’yi açın</string>
+    <string name="widget_sample_next">Sonraki namaz</string>
+    <string name="widget_sample_remaining">Kalan</string>
+    <string name="widget_sample_fajr">Sabah</string>
+    <string name="widget_sample_dhuhr">Öğle</string>
+    <string name="widget_sample_asr">İkindi</string>
+    <string name="widget_sample_maghrib">Akşam</string>
+    <string name="widget_sample_isha">Yatsı</string>
+    <string name="notification_action_update_location">Konumu güncelle</string>
+    <string name="notification_action_stop_adhan">Ezanı durdur</string>
+</resources>

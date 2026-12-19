@@ -1,14 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import '../../../../core/l10n/tr_text.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../settings/presentation/providers/settings_provider.dart';
 import '../../domain/entities/prayer.dart';
 
-/// نص حسب لغة الواجهة (للنصوص القليلة غير الموجودة في ملفات الترجمة).
-String trText(BuildContext context, String ar, String en) =>
-    Localizations.localeOf(context).languageCode == 'ar' ? ar : en;
+export '../../../../core/l10n/tr_text.dart';
 
 /// صفّ في جدول اليوم: إحدى الصلوات الخمس أو الشروق.
 enum DaySlot { fajr, sunrise, dhuhr, asr, maghrib, isha }
@@ -69,5 +68,7 @@ String prayerLabel(BuildContext context, PrayerType type) =>
 DateFormat prayerTimeFormat(BuildContext context, WidgetRef ref) {
   final use24 = ref.watch(timeFormat24Provider);
   final locale = Localizations.localeOf(context).languageCode;
-  return use24 ? DateFormat('HH:mm', locale) : DateFormat('h:mm a', locale);
+  if (use24) return DateFormat('HH:mm', locale);
+  // رمز ص/م في بيانات intl للأردية «a/p» فقط.
+  return DateFormat('h:mm a', locale == 'ur' ? 'en' : locale);
 }

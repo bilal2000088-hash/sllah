@@ -16,6 +16,7 @@ final prayerTimesRepositoryProvider = Provider<PrayerTimesRepository>((ref) {
   final settings = ref.watch(appSettingsRepositoryProvider);
   ref.watch(calculationMethodIdProvider);
   ref.watch(asrHanafiProvider);
+  ref.watch(ramadanAdjustProvider);
   return PrayerTimesRepositoryImpl(local, settings);
 });
 

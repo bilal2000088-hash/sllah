@@ -2,7 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../../../core/l10n/tr_text.dart';
 import '../../../../l10n/app_localizations.dart';
+import '../../data/juz_data.dart';
+import '../../data/quran_bookmarks.dart';
 import '../../data/quran_page_position_datasource.dart';
 import '../../data/quran_repository.dart';
 import '../../data/reading_check_service.dart'
@@ -41,62 +45,24 @@ String _toArabicNumeral(int n) {
   return n.toString().split('').map((c) => arabicNumerals[int.parse(c)]).join();
 }
 
-/// نقاط بداية الأجزاء في المصحف (السورة، رقم الآية، رقم الجزء).
-const List<({int surah, int ayah, int juz})> _juzBoundaries = [
-  (surah: 1, ayah: 1, juz: 1),
-  (surah: 2, ayah: 142, juz: 2),
-  (surah: 2, ayah: 253, juz: 3),
-  (surah: 3, ayah: 93, juz: 4),
-  (surah: 4, ayah: 24, juz: 5),
-  (surah: 4, ayah: 148, juz: 6),
-  (surah: 5, ayah: 82, juz: 7),
-  (surah: 6, ayah: 111, juz: 8),
-  (surah: 7, ayah: 88, juz: 9),
-  (surah: 8, ayah: 41, juz: 10),
-  (surah: 9, ayah: 93, juz: 11),
-  (surah: 11, ayah: 6, juz: 12),
-  (surah: 12, ayah: 53, juz: 13),
-  (surah: 15, ayah: 1, juz: 14),
-  (surah: 17, ayah: 1, juz: 15),
-  (surah: 18, ayah: 75, juz: 16),
-  (surah: 21, ayah: 1, juz: 17),
-  (surah: 23, ayah: 1, juz: 18),
-  (surah: 25, ayah: 21, juz: 19),
-  (surah: 27, ayah: 56, juz: 20),
-  (surah: 29, ayah: 46, juz: 21),
-  (surah: 33, ayah: 31, juz: 22),
-  (surah: 36, ayah: 28, juz: 23),
-  (surah: 39, ayah: 32, juz: 24),
-  (surah: 41, ayah: 47, juz: 25),
-  (surah: 46, ayah: 1, juz: 26),
-  (surah: 51, ayah: 31, juz: 27),
-  (surah: 58, ayah: 1, juz: 28),
-  (surah: 67, ayah: 1, juz: 29),
-  (surah: 78, ayah: 1, juz: 30),
-];
-
-/// يعيد رقم الجزء لآية معينة (أو null إن لم تُعرف).
-int? _getJuzNumber(int surah, int ayah) {
-  // نبحث من النهاية حتى نجد آخر حد يسبق (السورة، الآية).
-  for (var i = _juzBoundaries.length - 1; i >= 0; i--) {
-    final b = _juzBoundaries[i];
-    if (surah > b.surah || (surah == b.surah && ayah >= b.ayah)) {
-      return b.juz;
-    }
-  }
-  return null;
-}
-
 /// قارئ السورة — صفحة مصحف كاملة مع حدود مطرزة.
 class SurahReaderScreen extends StatefulWidget {
   const SurahReaderScreen({
     super.key,
     required this.surah,
     this.positionDatasource,
+    this.initialVerse,
+    this.recitePortion,
   });
 
   final SurahInfo surah;
   final QuranPagePositionDatasource? positionDatasource;
+
+  /// الآية التي تُفتح عليها السورة (من علامة أو جزء)، بدل آخر صفحة محفوظة.
+  final int? initialVerse;
+
+  /// تسميع آيات محددة من خطة الحفظ (من، إلى): تبدأ مخفية ويقتصر التسميع عليها.
+  final (int, int)? recitePortion;
 
   @override
   State<SurahReaderScreen> createState() => _SurahReaderScreenState();
@@ -134,11 +100,21 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
   ReadingScoreMethod _readingCheckScoreMethod = ReadingScoreMethod.strict;
 
   /// وضع الحفظ: إخفاء الآيات وإظهار الكلمات متتابعة مع التلاوة.
-  bool _hideVersesDuringRecording = false;
+  late bool _hideVersesDuringRecording = widget.recitePortion != null;
+
+  QuranBookmarks? _bookmarkStore;
+  Set<int> _bookmarked = const {};
 
   @override
   void initState() {
     super.initState();
+    SharedPreferences.getInstance().then((prefs) {
+      if (!mounted) return;
+      setState(() {
+        _bookmarkStore = QuranBookmarks(prefs);
+        _bookmarked = _bookmarkStore!.ayahsOf(widget.surah.number);
+      });
+    });
     _pageController = PageController();
     _loadVerses();
   }
@@ -161,6 +137,11 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
           _verses = list;
           _loading = false;
         });
+        final target = widget.recitePortion?.$1 ?? widget.initialVerse;
+        if (target != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToVerse(target));
+          return;
+        }
         // استعادة آخر صفحة محفوظة لهذه السورة
         final ds = widget.positionDatasource;
         if (ds != null) {
@@ -187,6 +168,33 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
         });
       }
     }
+  }
+
+  /// يفتح صفحة الآية ويظللها لحظات حتى يراها القارئ.
+  void _jumpToVerse(int verse) {
+    if (!mounted || !_pageController.hasClients) return;
+    for (var page = 0; page < _pageCount; page++) {
+      if (!_versesForPage(page).any((v) => v.number == verse)) continue;
+      if (page != _currentPage) _pageController.jumpToPage(page);
+      widget.positionDatasource?.savePosition(widget.surah.number, page);
+      setState(() {
+        _currentPage = page;
+        _verseMenuHighlightVerseNumber = verse;
+      });
+      Future.delayed(const Duration(milliseconds: 2500), () {
+        if (mounted && _verseMenuHighlightVerseNumber == verse) {
+          setState(() => _verseMenuHighlightVerseNumber = null);
+        }
+      });
+      return;
+    }
+  }
+
+  Future<void> _toggleBookmark(int verse) async {
+    final store = _bookmarkStore;
+    if (store == null) return;
+    await store.toggle(widget.surah.number, verse);
+    if (mounted) setState(() => _bookmarked = store.ayahsOf(widget.surah.number));
   }
 
   void _onPageChanged(int index) {
@@ -272,6 +280,11 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
             frameOuter: frameOuter,
             translationLang: translationLang,
             service: service,
+            isBookmarked: _bookmarked.contains(verseNumber),
+            onBookmark: () {
+              Navigator.of(ctx).pop();
+              _toggleBookmark(verseNumber);
+            },
             onTafsir: () {
               Navigator.of(ctx).pop();
               _openTafsirForVerse(
@@ -352,8 +365,14 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
 
   /// كلمات الصفحة الحالية الجاري تسميعها.
   List<ExpectedWord> _pageExpectedWords(int pageIndex) => buildExpectedWords([
-    for (final v in _versesForPage(pageIndex)) (number: v.number, text: v.text),
+    for (final v in _versesForPage(pageIndex))
+      if (_inPortion(v.number)) (number: v.number, text: v.text),
   ]);
+
+  bool _inPortion(int verse) {
+    final p = widget.recitePortion;
+    return p == null || (verse >= p.$1 && verse <= p.$2);
+  }
 
   Future<void> _startRecitation() async {
     if (_reciting) return;
@@ -409,12 +428,14 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
           : words.join(' ');
     });
     // اكتملت الصفحة: ننتقل تلقائياً للصفحة التالية ونكمل الاستماع.
-    if (alignment.progress >= _expected.length && !_advancing) {
+    if (_expected.isNotEmpty && alignment.progress >= _expected.length && !_advancing) {
       _advancing = true;
       Future.delayed(const Duration(milliseconds: 700), () {
         if (!mounted || !_reciting) return;
         _advancing = false;
-        if (_recitePage != null && _recitePage! < _pageCount - 1) {
+        final portionDone = widget.recitePortion != null &&
+            (_expected.isEmpty || _expected.last.verseNumber >= widget.recitePortion!.$2);
+        if (!portionDone && _recitePage != null && _recitePage! < _pageCount - 1) {
           _pageController.animateToPage(
             _recitePage! + 1,
             duration: const Duration(milliseconds: 450),
@@ -581,6 +602,12 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
     return _verses.sublist(start, end);
   }
 
+  /// كل الآيات مخفية، إلا ما يسبق ورد التسميع فيبقى ظاهراً ليعرف الحافظ موضعه.
+  Map<int, int> _hiddenWordCounts(List<QuranVerse> verses) => {
+    for (final v in verses)
+      v.number: v.number < (widget.recitePortion?.$1 ?? 0) ? 1 << 20 : 0,
+  };
+
   /// ثوابت تنسيق عصري موحّد لأيقونات قارئ السورة وصفحة الآيات.
   static const double _kIconChipRadius = 16;
   static const double _kIconChipPadding = 12;
@@ -735,7 +762,7 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
 
     final versesOnPage = _versesForPage(_currentPage);
     final int? currentJuz = versesOnPage.isNotEmpty
-        ? _getJuzNumber(widget.surah.number, versesOnPage.first.number)
+        ? juzNumberOf(widget.surah.number, versesOnPage.first.number)
         : null;
 
     // التسميع: كشف الكلمات المقروءة متتابعة، وتلوين الأخطاء بالأحمر فور حدوثها.
@@ -744,7 +771,7 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
     Map<int, int>? readingHighlightWord;
     if (_reciting && _recitePage == _currentPage && _expected.isNotEmpty) {
       final errs = <int, Set<int>>{};
-      final revealed = <int, int>{for (final v in versesOnPage) v.number: 0};
+      final revealed = _hiddenWordCounts(versesOnPage);
       final progress = _alignment.progress.clamp(0, _expected.length);
       for (var k = 0; k < progress; k++) {
         final w = _expected[k];
@@ -768,7 +795,7 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
       if (_hideVersesDuringRecording) readingRevealedWordCounts = revealed;
     } else if (_hideVersesDuringRecording &&
         _readingCheckPageIndex != _currentPage) {
-      readingRevealedWordCounts = {for (final v in versesOnPage) v.number: 0};
+      readingRevealedWordCounts = _hiddenWordCounts(versesOnPage);
     }
 
     return Scaffold(
@@ -820,6 +847,10 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
                         if (_currentPage >= _pageRanges!.length) {
                           _currentPage = _pageRanges!.length - 1;
                         }
+                        // شريط رقم الصفحة رُسم قبل هذا القياس، فنحدّثه بالعدد الفعلي.
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (mounted) setState(() {});
+                        });
                       }
                       return PageView.builder(
                       controller: _pageController,
@@ -838,6 +869,7 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
                               ? _openNextSurah
                               : null,
                           onVerseActions: _showVerseActionsDialog,
+                          bookmarked: _bookmarked,
                           verseMenuHighlightVerseNumber:
                               pageIndex == _currentPage
                               ? _verseMenuHighlightVerseNumber
@@ -908,7 +940,13 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
             Positioned(
               top: topPadding + _kPageMargin,
               right: media.padding.right + _kPageMargin,
-              child: Container(
+              // لا يمتد تحت زر الرجوع: يصغر قليلاً مع أسماء السور الطويلة.
+              left: media.padding.left + _kPageMargin + 68,
+              child: Align(
+                alignment: Alignment.topRight,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
                   vertical: 10,
@@ -1052,6 +1090,8 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
                       ),
                     ),
                   ],
+                ),
+              ),
                 ),
               ),
             ),
@@ -1268,6 +1308,8 @@ class _VerseActionsDialogContent extends StatefulWidget {
     required this.frameOuter,
     required this.translationLang,
     required this.service,
+    required this.isBookmarked,
+    required this.onBookmark,
     required this.onTafsir,
     required this.onTafsirTranslation,
     required this.onShare,
@@ -1280,6 +1322,8 @@ class _VerseActionsDialogContent extends StatefulWidget {
   final Color frameOuter;
   final String translationLang;
   final QuranRecitationService service;
+  final bool isBookmarked;
+  final VoidCallback onBookmark;
   final VoidCallback onTafsir;
   final VoidCallback onTafsirTranslation;
   final VoidCallback onShare;
@@ -1327,9 +1371,9 @@ class _VerseActionsDialogContentState
                     size: 18,
                     color: frameOuter,
                   ),
-                  title: const Text(
-                    'اختر القارئ',
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                  title: Text(
+                    trText(context, 'اختر القارئ', 'Choose a reciter'),
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
                   ),
                   onTap: () => setState(() => _showReciters = false),
                 ),
@@ -1428,26 +1472,36 @@ class _VerseActionsDialogContentState
             children: [
               const SizedBox(height: 8),
               item(
+                icon: widget.isBookmarked
+                    ? Icons.bookmark_remove_rounded
+                    : Icons.bookmark_add_rounded,
+                label: widget.isBookmarked
+                    ? trText(context, 'إزالة العلامة', 'Remove bookmark')
+                    : trText(context, 'إضافة علامة', 'Add bookmark'),
+                onTap: widget.onBookmark,
+              ),
+              Divider(height: 1, color: frameOuter.withValues(alpha: 0.18)),
+              item(
                 icon: Icons.menu_book_rounded,
-                label: 'تفسير',
+                label: trText(context, 'تفسير', 'Tafsir'),
                 onTap: widget.onTafsir,
               ),
               Divider(height: 1, color: frameOuter.withValues(alpha: 0.18)),
               item(
                 icon: Icons.translate_rounded,
-                label: 'ترجمة',
+                label: trText(context, 'ترجمة', 'Translation'),
                 onTap: widget.onTafsirTranslation,
               ),
               Divider(height: 1, color: frameOuter.withValues(alpha: 0.18)),
               item(
                 icon: Icons.volume_up_rounded,
-                label: 'الاستماع للآيات',
+                label: trText(context, 'الاستماع للآيات', 'Listen'),
                 onTap: () => setState(() => _showReciters = true),
               ),
               Divider(height: 1, color: frameOuter.withValues(alpha: 0.18)),
               item(
                 icon: Icons.share_rounded,
-                label: 'مشاركة',
+                label: trText(context, 'مشاركة', 'Share'),
                 onTap: () {
                   widget.onShare();
                 },
@@ -2475,6 +2529,7 @@ class _MushafPage extends StatelessWidget {
     this.nextSurah,
     this.onOpenNextSurah,
     this.onVerseActions,
+    this.bookmarked = const {},
     required this.verseMenuHighlightVerseNumber,
     required this.isDark,
     required this.paperBg,
@@ -2498,6 +2553,7 @@ class _MushafPage extends StatelessWidget {
   final SurahInfo? nextSurah;
   final void Function(SurahInfo)? onOpenNextSurah;
   final void Function(int verseNumber)? onVerseActions;
+  final Set<int> bookmarked;
   final int? verseMenuHighlightVerseNumber;
   final bool isDark;
   final Color paperBg;
@@ -2855,7 +2911,9 @@ class _MushafPage extends StatelessWidget {
       spans.add(
         TextSpan(
           text: _ayahMarker(v.number),
-          style: verseTextStyle.copyWith(color: verseNumBorder),
+          style: bookmarked.contains(v.number)
+              ? verseTextStyle.copyWith(color: const Color(0xFFB3261E))
+              : verseTextStyle.copyWith(color: verseNumBorder),
           recognizer: onVerseTap == null
               ? null
               : (TapGestureRecognizer()..onTap = () => onVerseTap.call(v.number)),
