@@ -3,7 +3,6 @@ package app.munadi
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.os.Build
 import android.util.Log
 import org.json.JSONArray
@@ -48,6 +47,10 @@ object AdhanAlarmScheduler {
     /** الإزاحة القديمة قبل توسيع الجدولة — تُلغى للتنظيف. */
     private const val LEGACY_BACKUP_OFFSET = 50
 
+    /**
+     * متزامنة: قد تُستدعى من الواجهة ومن خيط AdhanReceiver ومن WorkManager في الوقت نفسه.
+     */
+    @Synchronized
     fun applyFromJson(context: Context, json: String) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         cancelReservedRange(context, alarmManager)
@@ -105,13 +108,10 @@ object AdhanAlarmScheduler {
     }
 
     private fun cancelAlarm(context: Context, alarmManager: AlarmManager, requestCode: Int) {
-        val intent = Intent(context, AdhanReceiver::class.java).apply {
-            action = AdhanReceiver.ACTION_ADHAN_ALARM
-        }
         val pending = PendingIntent.getBroadcast(
             context,
             requestCode,
-            intent,
+            AdhanReceiver.alarmIntent(context),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE
         )
         pending?.let { alarmManager.cancel(it) }
@@ -134,9 +134,7 @@ object AdhanAlarmScheduler {
         useAlarmClock: Boolean,
         withBackup: Boolean
     ) {
-        val intent = Intent(context, AdhanReceiver::class.java).apply {
-            setPackage(context.packageName)
-            action = AdhanReceiver.ACTION_ADHAN_ALARM
+        val intent = AdhanReceiver.alarmIntent(context).apply {
             putExtra(AdhanReceiver.EXTRA_ID, id)
             putExtra(AdhanReceiver.EXTRA_TITLE, title)
             putExtra(AdhanReceiver.EXTRA_BODY, body)

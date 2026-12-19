@@ -280,11 +280,7 @@ class MainActivity : FlutterActivity() {
             val array = JSONArray(json)
             val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val now = System.currentTimeMillis()
-            for (i in 0 until array.length()) {
-                val obj = array.getJSONObject(i)
-                val id = obj.getInt("id")
-                cancelAdhkarAlarm(id)
-            }
+            AdhkarReceiver.cancelAll(applicationContext)
             var setCount = 0
             for (i in 0 until array.length()) {
                 val obj = array.getJSONObject(i)
@@ -303,16 +299,6 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun cancelAdhkarAlarm(id: Int) {
-        val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val intent = Intent(this, AdhkarReceiver::class.java).apply { action = AdhkarReceiver.ACTION_ADHKAR_ALARM }
-        val pending = PendingIntent.getBroadcast(
-            this, AdhkarReceiver.REQUEST_CODE_BASE + id, intent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE
-        )
-        pending?.let { alarmManager.cancel(it) }
-    }
-
     private fun setAdhkarAlarm(
         alarmManager: AlarmManager,
         id: Int,
@@ -321,9 +307,7 @@ class MainActivity : FlutterActivity() {
         body: String,
         channelId: String
     ) {
-        val intent = Intent(this, AdhkarReceiver::class.java).apply {
-            setPackage(packageName)
-            action = AdhkarReceiver.ACTION_ADHKAR_ALARM
+        val intent = AdhkarReceiver.alarmIntent(this).apply {
             putExtra(AdhkarReceiver.EXTRA_ID, id)
             putExtra(AdhkarReceiver.EXTRA_TITLE, title)
             putExtra(AdhkarReceiver.EXTRA_BODY, body)

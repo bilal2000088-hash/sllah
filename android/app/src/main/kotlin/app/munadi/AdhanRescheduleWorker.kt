@@ -3,7 +3,6 @@ package app.munadi
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.os.Build
 import android.util.Log
 import androidx.work.CoroutineWorker
@@ -38,10 +37,7 @@ class AdhanRescheduleWorker(
             val adhkarJson = prefs.getString(KEY_ADHKAR_SCHEDULE, null)
             if (adhkarJson != null) {
                 val adhkarArray = JSONArray(adhkarJson)
-                for (i in 0 until adhkarArray.length()) {
-                    val obj = adhkarArray.getJSONObject(i)
-                    cancelAdhkarAlarm(ctx, obj.getInt("id"))
-                }
+                AdhkarReceiver.cancelAll(ctx)
                 var adhkarCount = 0
                 for (i in 0 until adhkarArray.length()) {
                     val obj = adhkarArray.getJSONObject(i)
@@ -66,16 +62,6 @@ class AdhanRescheduleWorker(
         }
     }
 
-    private fun cancelAdhkarAlarm(context: Context, id: Int) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val intent = Intent(context, AdhkarReceiver::class.java).apply { action = AdhkarReceiver.ACTION_ADHKAR_ALARM }
-        val pending = PendingIntent.getBroadcast(
-            context, AdhkarReceiver.REQUEST_CODE_BASE + id, intent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE
-        )
-        pending?.let { alarmManager.cancel(it) }
-    }
-
     private fun setAdhkarAlarm(
         context: Context,
         alarmManager: AlarmManager,
@@ -85,9 +71,7 @@ class AdhanRescheduleWorker(
         body: String,
         channelId: String
     ) {
-        val intent = Intent(context, AdhkarReceiver::class.java).apply {
-            setPackage(context.packageName)
-            action = AdhkarReceiver.ACTION_ADHKAR_ALARM
+        val intent = AdhkarReceiver.alarmIntent(context).apply {
             putExtra(AdhkarReceiver.EXTRA_ID, id)
             putExtra(AdhkarReceiver.EXTRA_TITLE, title)
             putExtra(AdhkarReceiver.EXTRA_BODY, body)

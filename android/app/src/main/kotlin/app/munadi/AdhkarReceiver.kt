@@ -1,5 +1,6 @@
 package app.munadi
 
+import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -79,6 +80,27 @@ class AdhkarReceiver : BroadcastReceiver() {
     }
 
     companion object {
+        /** نطاق معرفات الأذكار المحجوز (يبدأ في Flutter من 400). */
+        private val RESERVED_IDS = 400 until 450
+
+        /** الـ Intent الأساسي لمنبه الأذكار، للضبط والإلغاء معاً (يجب أن يتطابقا، بما في ذلك setPackage). */
+        fun alarmIntent(context: Context): Intent =
+            Intent(context, AdhkarReceiver::class.java).apply {
+                setPackage(context.packageName)
+                action = ACTION_ADHKAR_ALARM
+            }
+
+        /** يلغي كل منبهات الأذكار، حتى التي لم تعد في القائمة الجديدة. */
+        fun cancelAll(context: Context) {
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            for (id in RESERVED_IDS) {
+                PendingIntent.getBroadcast(
+                    context, REQUEST_CODE_BASE + id, alarmIntent(context),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE
+                )?.let { alarmManager.cancel(it) }
+            }
+        }
+
         const val ACTION_ADHKAR_ALARM = "app.munadi.ADHKAR_ALARM"
         const val EXTRA_ID = "adhkar_id"
         const val EXTRA_TITLE = "adhkar_title"

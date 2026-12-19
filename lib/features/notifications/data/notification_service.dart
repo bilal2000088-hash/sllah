@@ -598,7 +598,17 @@ class NotificationService {
       list.add({'id': id++, 'title': 'تذكير الأذكار', 'body': body('morning', 'وقت أذكار الصباح'), 'epochMs': toEpochMs(customTime), 'channelId': ch});
     }
 
-    if (list.isEmpty) return;
+    await _sendAdhkarSchedule(list);
+  }
+
+  /// إلغاء منبهات الأذكار الأصلية على أندرويد (عند إيقاف إشعارات الأذكار).
+  static Future<void> clearAdhkarViaNative() async {
+    if (!Platform.isAndroid) return;
+    await _sendAdhkarSchedule(const []);
+  }
+
+  /// يستبدل جدول الأذكار الأصلي بالكامل؛ القائمة الفارغة تلغي كل المنبهات السابقة.
+  static Future<void> _sendAdhkarSchedule(List<Map<String, dynamic>> list) async {
     try {
       await MethodChannel(_kAdhanChannel).invokeMethod<bool>(
         'saveAndScheduleAdhkar',
@@ -932,6 +942,8 @@ class NotificationService {
         );
       }
     }
+
+    if (!adhkarEnabled) await clearAdhkarViaNative();
 
     await NotificationService.scheduleRemindersViaNative(
       prayers: [for (final p in forAthan) (name: p.name, nameAr: p.nameAr, time: p.time)],

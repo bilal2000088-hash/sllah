@@ -66,6 +66,10 @@ class AdhanReceiver : BroadcastReceiver() {
             Log.w(TAG, "AdhanReceiver: POST_NOTIFICATIONS not granted, notification not shown")
             return
         }
+        if (wasJustAnnounced(appContext, title)) {
+            Log.w(TAG, "AdhanReceiver: duplicate alarm ignored id=$id title=$title")
+            return
+        }
         try {
             cancelBackupAlarm(appContext, id)
             // تحديث إشعار "الصلاة التالية" فور وصول منبه الأذان
@@ -88,6 +92,7 @@ class AdhanReceiver : BroadcastReceiver() {
             } else {
                 appContext.startService(serviceIntent)
             }
+            markAnnounced(appContext, title)
             Log.d(TAG, "AdhanPlaybackService started: id=$id title=$title")
             // تحريك نافذة المنبهات من الجدول السنوي المحفوظ (جدولة دائمة دون فتح التطبيق).
             Thread { AdhanAlarmScheduler.reapplySaved(appContext) }.start()
@@ -96,14 +101,30 @@ class AdhanReceiver : BroadcastReceiver() {
         }
     }
 
+    /**
+     * هل أُذّن لهذه الصلاة قبل قليل؟ يمنع تكرار الأذان مهما كان مصدر المنبه الثاني:
+     * الاحتياطي، أو منبه قديم، أو إعادة حساب الوقت بفارق دقيقة بعد تحديث الموقع.
+     */
+    private fun wasJustAnnounced(context: Context, title: String): Boolean {
+        val prefs = context.getSharedPreferences(AdhanRescheduleWorker.PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getString(KEY_LAST_TITLE, null) != title) return false
+        val elapsed = System.currentTimeMillis() - prefs.getLong(KEY_LAST_AT, 0L)
+        return elapsed in 0 until DUPLICATE_WINDOW_MS
+    }
+
+    private fun markAnnounced(context: Context, title: String) {
+        context.getSharedPreferences(AdhanRescheduleWorker.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_LAST_TITLE, title)
+            .putLong(KEY_LAST_AT, System.currentTimeMillis())
+            .apply()
+    }
+
     /** إلغاء المنبه الاحتياطي لهذه الصلاة حتى لا يظهر إشعار مكرر بعد دقيقة */
     private fun cancelBackupAlarm(context: Context, id: Int) {
         try {
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            val intent = Intent(context, AdhanReceiver::class.java).apply {
-                setPackage(context.packageName)
-                action = ACTION_ADHAN_ALARM
-            }
+            val intent = alarmIntent(context)
             for (offset in listOf(AdhanAlarmScheduler.BACKUP_OFFSET, REQUEST_CODE_BACKUP_OFFSET)) {
                 val pending = PendingIntent.getBroadcast(
                     context,
@@ -149,6 +170,20 @@ class AdhanReceiver : BroadcastReceiver() {
 
     companion object {
         private const val TAG = "AdhanReceiver"
+        private const val KEY_LAST_TITLE = "last_adhan_title"
+        private const val KEY_LAST_AT = "last_adhan_at"
+        private const val DUPLICATE_WINDOW_MS = 30 * 60_000L
+
+        /**
+         * الـ Intent الأساسي لمنبه الأذان، للضبط والإلغاء معاً.
+         * يجب أن يتطابقا تماماً (بما في ذلك setPackage)، وإلا لا يجد النظام المنبه فلا يُلغى.
+         */
+        fun alarmIntent(context: Context): Intent =
+            Intent(context, AdhanReceiver::class.java).apply {
+                setPackage(context.packageName)
+                action = ACTION_ADHAN_ALARM
+            }
+
         const val ACTION_ADHAN_ALARM = "app.munadi.ADHAN_ALARM"
         const val EXTRA_ID = "adhan_id"
         const val EXTRA_TITLE = "adhan_title"

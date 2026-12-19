@@ -70,6 +70,7 @@ final notificationScheduleProvider = FutureProvider<void>((ref) async {
   if (!adhanEnabled && !adhkarEnabled) {
     await NotificationService.instance.cancelAll();
     await NotificationService.clearAdhanViaNative();
+    await NotificationService.clearAdhkarViaNative();
     await NotificationService.scheduleRemindersViaNative(
       prayers: const [],
       timeZoneId: null,
