@@ -1,0 +1,5 @@
+"CFBundleDisplayName" = "Munadi";
+"CFBundleName" = "Munadi";
+"NSLocationWhenInUseUsageDescription" = "Munadi uses your location to calculate accurate prayer times and the qibla direction.";
+"NSMicrophoneUsageDescription" = "Munadi uses the microphone to listen to your recitation and check it against the verses you are memorizing.";
+"NSSpeechRecognitionUsageDescription" = "Munadi turns your recitation into text to highlight correct and missed words.";

@@ -182,8 +182,10 @@ class _TopBar extends StatelessWidget {
             onPressed: () {
               final l10n = AppLocalizations.of(context)!;
               Share.share(
-                '${l10n.appName} — ${l10n.aboutDescription}\n'
-                'https://play.google.com/store/apps/details?id=${AppConstants.playStoreAppId}',
+                [
+                  '${l10n.appName} — ${l10n.aboutDescription}',
+                  ?AppConstants.storeUrl,
+                ].join('\n'),
                 subject: l10n.appName,
               );
             },

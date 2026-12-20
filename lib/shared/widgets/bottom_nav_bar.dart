@@ -101,10 +101,12 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    NotificationService.instance.surahToOpen.addListener(_openRequestedSurah);
     // طلب صلاحية الموقع مرة واحدة عند أول تشغيل للتطبيق
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _requestLocationPermissionOnce();
       _checkPendingFlags();
+      _openRequestedSurah();
       _maybeAskForRating();
     });
     // طلب صلاحية الجدولة الدقيقة مرة واحدة فقط (بعد تأخير لتجنب تعارض مع طلب الإشعارات في MainActivity)
@@ -134,6 +136,7 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
 
   @override
   void dispose() {
+    NotificationService.instance.surahToOpen.removeListener(_openRequestedSurah);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -159,13 +162,25 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
     final surahNumber = prefs.getInt(_kPendingOpenSurah);
     if (surahNumber != null) {
       await prefs.remove(_kPendingOpenSurah);
-      final matches = surahsList.where((s) => s.number == surahNumber);
-      if (matches.isEmpty || !mounted) return;
-      setState(() => _current = NavTab.quran);
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => SurahReaderScreen(surah: matches.first)),
-      );
+      _openSurah(surahNumber);
     }
+  }
+
+  void _openRequestedSurah() {
+    final request = NotificationService.instance.surahToOpen;
+    final number = request.value;
+    if (number == null || !mounted) return;
+    request.value = null;
+    _openSurah(number);
+  }
+
+  void _openSurah(int number) {
+    final matches = surahsList.where((s) => s.number == number);
+    if (matches.isEmpty || !mounted) return;
+    setState(() => _current = NavTab.quran);
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => SurahReaderScreen(surah: matches.first)),
+    );
   }
 
   /// طلب تقييم لطيف مرة واحدة فقط، بعد أن يفتح المستخدم التطبيق 5 مرات.

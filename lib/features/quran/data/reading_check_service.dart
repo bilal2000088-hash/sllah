@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -413,7 +414,9 @@ class ReadingCheckService {
     if (_active) return true;
     if (!await _ensureInit()) {
       onFatalError?.call(
-        'التعرف على الكلام غير متاح على هذا الجهاز. ثبّت تطبيق Google أو فعّل خدمة التعرف على الكلام.',
+        Platform.isIOS
+            ? 'اسمح لمُنادٍ بالميكروفون والتعرف على الكلام من إعدادات الآيفون ثم حاول مجدداً.'
+            : 'التعرف على الكلام غير متاح على هذا الجهاز. ثبّت تطبيق Google أو فعّل خدمة التعرف على الكلام.',
       );
       return false;
     }
@@ -426,10 +429,12 @@ class ReadingCheckService {
     _sessionSkipWords = 0;
     _active = true;
     // كتم نغمة بدء/إيقاف التعرف المتكررة في أندرويد.
-    try {
-      _wasMuted = await VolumeController.instance.isMuted();
-      await VolumeController.instance.setMute(true);
-    } catch (_) {}
+    if (Platform.isAndroid) {
+      try {
+        _wasMuted = await VolumeController.instance.isMuted();
+        await VolumeController.instance.setMute(true);
+      } catch (_) {}
+    }
     await _listen();
     return true;
   }
@@ -554,9 +559,11 @@ class ReadingCheckService {
       await _speech.stop();
     } catch (_) {}
     soundLevel.value = 0;
-    try {
-      if (_wasMuted != true) await VolumeController.instance.setMute(false);
-    } catch (_) {}
+    if (Platform.isAndroid) {
+      try {
+        if (_wasMuted != true) await VolumeController.instance.setMute(false);
+      } catch (_) {}
+    }
     _onText = null;
     _onFatal = null;
     return _accumulated;

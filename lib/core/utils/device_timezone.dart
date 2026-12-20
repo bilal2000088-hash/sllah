@@ -28,7 +28,7 @@ class DeviceTimeZone {
     if (_cached != null && !refresh) return _cached!;
 
     String? id;
-    if (!kIsWeb && Platform.isAndroid) {
+    if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
       try {
         id = await _channel.invokeMethod<String>('getLocalTimeZone');
       } catch (_) {}

@@ -440,27 +440,28 @@ class SettingsScreen extends ConsumerWidget {
                   );
                 },
               ),
-              _SettingsTile(
-                icon: Icons.widgets_rounded,
-                iconColor: AppColors.primary,
-                title: trText(context, 'ويدجت الشاشة الرئيسية', 'Home screen widget'),
-                subtitle: trText(context, 'الصلاة القادمة والعدّاد على شاشة هاتفك',
-                    'Next prayer and countdown on your home screen'),
-                trailing: Icons.arrow_forward_ios_rounded,
-                onTap: () async {
-                  final messenger = ScaffoldMessenger.of(context);
-                  final hint = trText(
-                    context,
-                    'اضغط مطولاً على الشاشة الرئيسية، ثم «الأدوات»، واختر مُنادٍ.',
-                    'Long-press your home screen, tap Widgets, then choose Munadi.',
-                  );
-                  if (!await requestPinWidget()) {
-                    messenger.showSnackBar(
-                      SnackBar(content: Text(hint), behavior: SnackBarBehavior.floating),
+              if (Platform.isAndroid)
+                _SettingsTile(
+                  icon: Icons.widgets_rounded,
+                  iconColor: AppColors.primary,
+                  title: trText(context, 'ويدجت الشاشة الرئيسية', 'Home screen widget'),
+                  subtitle: trText(context, 'الصلاة القادمة والعدّاد على شاشة هاتفك',
+                      'Next prayer and countdown on your home screen'),
+                  trailing: Icons.arrow_forward_ios_rounded,
+                  onTap: () async {
+                    final messenger = ScaffoldMessenger.of(context);
+                    final hint = trText(
+                      context,
+                      'اضغط مطولاً على الشاشة الرئيسية، ثم «الأدوات»، واختر مُنادٍ.',
+                      'Long-press your home screen, tap Widgets, then choose Munadi.',
                     );
-                  }
-                },
-              ),
+                    if (!await requestPinWidget()) {
+                      messenger.showSnackBar(
+                        SnackBar(content: Text(hint), behavior: SnackBarBehavior.floating),
+                      );
+                    }
+                  },
+                ),
               _SettingsTile(
                 icon: Icons.dark_mode_rounded,
                 iconColor: AppColors.maghrib,
@@ -499,10 +500,10 @@ class SettingsScreen extends ConsumerWidget {
                 title: l10n.settingsShareApp,
                 trailing: Icons.arrow_forward_ios_rounded,
                 onTap: () async {
-                  final storeUrl = Platform.isAndroid
-                      ? 'https://play.google.com/store/apps/details?id=${AppConstants.playStoreAppId}'
-                      : 'https://apps.apple.com/app/salatify';
-                  final text = '${l10n.appName} - ${l10n.aboutDescription}\n$storeUrl';
+                  final text = [
+                    '${l10n.appName} - ${l10n.aboutDescription}',
+                    ?AppConstants.storeUrl,
+                  ].join('\n');
                   try {
                     await Share.share(text, subject: l10n.appName);
                   } catch (_) {
@@ -521,22 +522,19 @@ class SettingsScreen extends ConsumerWidget {
                   }
                 },
               ),
-              _SettingsTile(
-                icon: Icons.star_rounded,
-                iconColor: AppColors.accent,
-                title: l10n.settingsRateApp,
-                trailing: Icons.arrow_forward_ios_rounded,
-                onTap: () async {
-                  final uri = Platform.isAndroid
-                      ? Uri.parse(
-                          'https://play.google.com/store/apps/details?id=${AppConstants.playStoreAppId}',
-                        )
-                      : Uri.parse('https://apps.apple.com/app/salatify');
-                  if (await canLaunchUrl(uri)) {
-                    await launchUrl(uri, mode: LaunchMode.externalApplication);
-                  }
-                },
-              ),
+              if (AppConstants.storeUrl != null)
+                _SettingsTile(
+                  icon: Icons.star_rounded,
+                  iconColor: AppColors.accent,
+                  title: l10n.settingsRateApp,
+                  trailing: Icons.arrow_forward_ios_rounded,
+                  onTap: () async {
+                    final uri = Uri.parse(AppConstants.storeUrl!);
+                    if (await canLaunchUrl(uri)) {
+                      await launchUrl(uri, mode: LaunchMode.externalApplication);
+                    }
+                  },
+                ),
               _SettingsTile(
                 icon: Icons.info_outline_rounded,
                 iconColor: AppColors.asr,

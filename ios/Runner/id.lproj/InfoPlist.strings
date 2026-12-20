@@ -1,0 +1,5 @@
+"CFBundleDisplayName" = "Munadi";
+"CFBundleName" = "Munadi";
+"NSLocationWhenInUseUsageDescription" = "Munadi memakai lokasi Anda untuk menghitung waktu salat yang akurat dan arah kiblat.";
+"NSMicrophoneUsageDescription" = "Munadi memakai mikrofon untuk mendengarkan bacaan Anda dan mencocokkannya dengan ayat yang Anda hafalkan.";
+"NSSpeechRecognitionUsageDescription" = "Munadi mengubah bacaan Anda menjadi teks untuk menandai kata yang benar dan yang terlewat.";

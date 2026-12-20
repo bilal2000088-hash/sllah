@@ -7,6 +7,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import '../domain/adhkar_sound.dart';
+import '../domain/ios_schedule.dart';
 import '../domain/muezzin.dart';
 import 'app_sound_service.dart';
 import '../../../core/utils/device_timezone.dart';
@@ -50,8 +51,10 @@ class NotificationService {
   /// فيستمر الأذان بشكل دائم حتى لو لم يُفتح التطبيق لفترة طويلة.
   static const int adhanScheduleDays = 365;
 
-  /// حد الإشعارات المعلقة على iOS (النظام يسمح بـ 64 كحد أقصى).
-  static const int _iosAdhanScheduleLimit = 55;
+  static const String _kSurahPayload = 'surah:';
+
+  /// سورة طلب المستخدم فتحها بالضغط على إشعار (iOS). على أندرويد يكتبها الجانب الأصلي في الإعدادات.
+  final ValueNotifier<int?> surahToOpen = ValueNotifier(null);
 
   static String _defaultAdhanChannelId() =>
       Muezzins.all.first.adhanChannelId;
@@ -136,7 +139,19 @@ class NotificationService {
       }
     }
 
+    if (Platform.isIOS) {
+      final launch = await _plugin.getNotificationAppLaunchDetails();
+      if (launch?.didNotificationLaunchApp ?? false) {
+        _openSurahFrom(launch?.notificationResponse?.payload);
+      }
+    }
+
     _initialized = true;
+  }
+
+  void _openSurahFrom(String? payload) {
+    if (payload == null || !payload.startsWith(_kSurahPayload)) return;
+    surahToOpen.value = int.tryParse(payload.substring(_kSurahPayload.length));
   }
 
   /// التحقق من تفعيل الإشعارات في النظام وإعادة طلب الصلاحية إن لزم (مهم لعرض الإشعارات على الهاتف).
@@ -188,6 +203,7 @@ class NotificationService {
       if (response.id != null) cancel(response.id!);
       AppSoundService.instance.stop();
     }
+    _openSurahFrom(response.payload);
   }
 
   /// إلغاء إشعار بمُعرف محدد (مثلاً عند الضغط على إيقاف الأذان).
@@ -212,7 +228,8 @@ class NotificationService {
       visibility: NotificationVisibility.public,
       sound: soundRaw != null ? RawResourceAndroidNotificationSound(soundRaw) : null,
     );
-    const ios = DarwinNotificationDetails();
+    final iosSound = iosSoundFor(effectiveChannelId);
+    final ios = DarwinNotificationDetails(presentSound: iosSound.play, sound: iosSound.file);
     final details = NotificationDetails(android: android, iOS: ios);
     await _plugin.show(
       testNotificationId,
@@ -224,290 +241,39 @@ class NotificationService {
 
   bool _isAdhanChannel(String channelId) => channelId.startsWith('adhan_');
 
-  bool _isSilentChannel(String channelId) => channelId.endsWith('_silent');
-
-  /// جدولة إشعار واحد في التوقيت المحلي للموقع.
-  /// [scheduledTime] وقت محلي (ساعة ودقيقة) في منطقة [timeZoneId].
-  /// [channelId] للأذان استخدم قناة المؤذن المختار (مثلاً adhan_makkah). إن لم يُمرَّر يُستخدم أول مؤذن.
-  /// [useAlarmClock] للأذان يُفضّل true لاستخدام setAlarmClock (أوثق على سامسونج وأندرويد).
-  Future<void> scheduleNotification({
-    required int id,
-    required String title,
-    required String body,
-    required DateTime scheduledTime,
-    String? timeZoneId,
-    String? channelId,
-    bool isAdhan = false,
-    bool useAlarmClock = false,
-  }) async {
-    final effectiveChannelId = channelId ?? _defaultAdhanChannelId();
-    final tzLocation = timeZoneId != null
-        ? tz.getLocation(timeZoneId)
-        : tz.local;
-    final tzScheduled = tz.TZDateTime.from(scheduledTime, tzLocation);
-    if (tzScheduled.isBefore(tz.TZDateTime.now(tzLocation))) return;
-
-    final isSilent = _isSilentChannel(effectiveChannelId);
-    final String? soundRaw;
-    if (isSilent) {
-      soundRaw = null;
-    } else if (_isAdhanChannel(effectiveChannelId)) {
-      final muezzinId =
-          effectiveChannelId.replaceFirst('adhan_', '').replaceAll('_silent', '');
-      soundRaw = Muezzins.getById(muezzinId).rawResource;
-    } else if (effectiveChannelId.startsWith('adhkar_')) {
-      final adhkarId = effectiveChannelId
-          .replaceFirst('adhkar_', '')
-          .replaceAll('_silent', '');
-      soundRaw = AdhkarSounds.getById(adhkarId).rawResource;
-    } else {
-      soundRaw = 'adhkar';
-    }
-
-    final List<AndroidNotificationAction>? actions =
-        (Platform.isAndroid && isAdhan)
-            ? <AndroidNotificationAction>[
-                const AndroidNotificationAction(
-                  kStopAdhanActionId,
-                  'إيقاف الأذان',
-                  showsUserInterface: false,
-                  cancelNotification: true,
-                ),
-              ]
-            : null;
-
-    final android = AndroidNotificationDetails(
-      effectiveChannelId,
-      _isAdhanChannel(effectiveChannelId) ? adhanChannelName : adhkarChannelName,
-      importance: Importance.max,
-      priority: Priority.max,
-      visibility: NotificationVisibility.public,
-      onlyAlertOnce: false,
-      category: isAdhan ? AndroidNotificationCategory.alarm : AndroidNotificationCategory.reminder,
-      sound: soundRaw != null
-          ? RawResourceAndroidNotificationSound(soundRaw)
-          : null,
-      actions: actions,
-    );
-    const ios = DarwinNotificationDetails();
-    final details = NotificationDetails(android: android, iOS: ios);
-
-    final scheduleMode = (Platform.isAndroid && useAlarmClock)
-        ? AndroidScheduleMode.alarmClock
-        : AndroidScheduleMode.exactAllowWhileIdle;
-
-    try {
+  /// يجدول كل إشعارات iOS دفعة واحدة (بعد [cancelAll]) بترتيب [planIosNotifications].
+  Future<void> _scheduleIos(List<IosNotification> plan, String? timeZoneId) async {
+    final location = timeZoneId != null ? tz.getLocation(timeZoneId) : tz.local;
+    final now = tz.TZDateTime.now(location);
+    for (var id = 0; id < plan.length; id++) {
+      final n = plan[id];
+      var at = tz.TZDateTime.from(n.time, location);
+      if (n.daily) {
+        at = tz.TZDateTime(location, now.year, now.month, now.day, at.hour, at.minute);
+        if (!at.isAfter(now)) {
+          at = tz.TZDateTime(location, now.year, now.month, now.day + 1, at.hour, at.minute);
+        }
+      } else if (!at.isAfter(now)) {
+        continue;
+      }
+      final sound = iosSoundFor(n.channelId);
       await _plugin.zonedSchedule(
         id,
-        title,
-        body,
-        tzScheduled,
-        details,
-        androidScheduleMode: scheduleMode,
+        n.title,
+        n.body,
+        at,
+        NotificationDetails(
+          iOS: DarwinNotificationDetails(
+            presentSound: sound.play,
+            sound: sound.file,
+            interruptionLevel: n.daily ? null : InterruptionLevel.timeSensitive,
+          ),
+        ),
+        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
         uiLocalNotificationDateInterpretation:
             UILocalNotificationDateInterpretation.absoluteTime,
-      );
-    } on PlatformException catch (e) {
-      if (useAlarmClock && e.code.contains('exact')) {
-        try {
-          await _plugin.zonedSchedule(
-            id,
-            title,
-            body,
-            tzScheduled,
-            details,
-            androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-            uiLocalNotificationDateInterpretation:
-                UILocalNotificationDateInterpretation.absoluteTime,
-          );
-        } catch (_) {
-          rethrow;
-        }
-      } else {
-        rethrow;
-      }
-    }
-  }
-
-  /// جدولة إشعارات الأذان لوقت كل صلاة (حتى شهر مقدماً).
-  /// [adhanChannelId] قناة المؤذن المختار (مثلاً adhan_makkah). إن لم يُمرَّر يُستخدم أول مؤذن.
-  /// [fajrAdhanChannelId] قناة أذان الفجر فقط (اختياري). إن وُجدت تُستخدم للصلاة الأولى فقط.
-  /// كل عنصر في [prayerTimes] يمكن أن يتضمن [nextPrayerLine] و [hijriDateStr] و [remainingTimeStr] لعرضها في جسم الإشعار.
-  /// عند وقت الصلاة يُعرض الإشعار ويُشغّل صوت الأذان من قناة الإشعار.
-  Future<void> schedulePrayerNotifications({
-    required List<({
-      String name,
-      String nameAr,
-      DateTime time,
-      String? nextPrayerLine,
-      String? hijriDateStr,
-      String? remainingTimeStr,
-    })> prayerTimes,
-    String? timeZoneId,
-    String? locationName,
-    String? adhanChannelId,
-    String? fajrAdhanChannelId,
-  }) async {
-    final baseChannel = adhanChannelId ?? _defaultAdhanChannelId();
-    var id = _adhanIdStart;
-    for (final p in prayerTimes) {
-      final isFajr = p.name == 'Fajr' || p.nameAr == 'الفجر';
-      final channel = (isFajr && fajrAdhanChannelId != null)
-          ? fajrAdhanChannelId
-          : baseChannel;
-      String body = 'وقت صلاة ${p.nameAr}';
-      if (p.remainingTimeStr != null && p.remainingTimeStr!.isNotEmpty) {
-        body = '${p.remainingTimeStr!}';
-        if (p.nextPrayerLine != null && p.nextPrayerLine!.isNotEmpty) {
-          body += '\nالصلاة القادمة: ${p.nextPrayerLine}';
-        }
-        if (p.hijriDateStr != null && p.hijriDateStr!.isNotEmpty) {
-          body += '\n${p.hijriDateStr}';
-        }
-      } else if (p.nextPrayerLine != null && p.nextPrayerLine!.isNotEmpty) {
-        body = 'الصلاة القادمة: ${p.nextPrayerLine}';
-        if (p.hijriDateStr != null && p.hijriDateStr!.isNotEmpty) {
-          body += '\n${p.hijriDateStr}';
-        }
-      }
-
-      if (locationName != null && locationName.trim().isNotEmpty) {
-        body += '\nالموقع: ${locationName.trim()}';
-      }
-      await scheduleNotification(
-        id: id++,
-        title: 'أذان ${p.nameAr}',
-        body: body,
-        scheduledTime: p.time,
-        timeZoneId: timeZoneId,
-        channelId: channel,
-        isAdhan: true,
-        useAlarmClock: true,
-      );
-    }
-  }
-
-  /// جدولة تذكيرات الأذكار: صباح، مساء، بعد كل صلاة، نوم، استيقاظ.
-  /// [adhkarChannelId] قناة الصوت المختارة (أو الصامتة عند كتم الصوت).
-  /// [adhkarBodies] نصوص أذكار لكل فئة لعرضها في جسم الإشعار.
-  /// أوقات الظهور: [morningOffsetMinutes] بعد الشروق، [afterPrayerOffsetMinutes] بعد كل صلاة، [sleepHour]/[sleepMinute] أذكار النوم، [wakeUpOffsetMinutes] بعد الفجر.
-  /// [customReminderEnabled] مع [customReminderHour]/[customReminderMinute]: تذكير يومي في الوقت المحدد.
-  Future<void> scheduleAdhkarNotifications({
-    required DateTime sunrise,
-    required List<DateTime> prayerTimesInOrder,
-    String? timeZoneId,
-    String? adhkarChannelId,
-    Map<String, String> adhkarBodies = const {},
-    int morningOffsetMinutes = 10,
-    int afterPrayerOffsetMinutes = 5,
-    int sleepHour = 21,
-    int sleepMinute = 0,
-    int wakeUpOffsetMinutes = 10,
-    bool customReminderEnabled = false,
-    int customReminderHour = 8,
-    int customReminderMinute = 0,
-  }) async {
-    final ch = adhkarChannelId ?? AdhkarSounds.getById(AdhkarSounds.defaultId).channelId;
-    var id = _adhkarIdStart;
-    final now = DateTime.now();
-
-    String body(String categoryId, String fallback) =>
-        adhkarBodies[categoryId]?.isNotEmpty == true ? adhkarBodies[categoryId]! : fallback;
-
-    // أذكار الصباح: بعد الشروق بالمدة المحددة
-    final morningTime = sunrise.add(Duration(minutes: morningOffsetMinutes));
-    if (morningTime.isAfter(now)) {
-      await scheduleNotification(
-        id: id++,
-        title: 'أذكار الصباح',
-        body: body('morning', 'وقت أذكار الصباح'),
-        scheduledTime: morningTime,
-        timeZoneId: timeZoneId,
-        channelId: ch,
-      );
-    }
-
-    // أذكار المساء: عند المغرب
-    final maghribTime = prayerTimesInOrder.length >= 4 ? prayerTimesInOrder[3] : null;
-    if (maghribTime != null && maghribTime.isAfter(now)) {
-      await scheduleNotification(
-        id: id++,
-        title: 'أذكار المساء',
-        body: body('evening', 'وقت أذكار المساء'),
-        scheduledTime: maghribTime,
-        timeZoneId: timeZoneId,
-        channelId: ch,
-      );
-    }
-
-    // أذكار بعد كل صلاة: الصلاة + المدة المحددة
-    final afterPrayerBody = body('after_prayer', 'وقت أذكار ما بعد الصلاة');
-    for (var i = 0; i < prayerTimesInOrder.length; i++) {
-      final afterPrayer = prayerTimesInOrder[i].add(Duration(minutes: afterPrayerOffsetMinutes));
-      if (afterPrayer.isAfter(now)) {
-        await scheduleNotification(
-          id: id++,
-          title: 'أذكار بعد الصلاة',
-          body: afterPrayerBody,
-          scheduledTime: afterPrayer,
-          timeZoneId: timeZoneId,
-          channelId: ch,
-        );
-      }
-    }
-
-    // أذكار النوم: الوقت المحدد
-    final today = DateTime(now.year, now.month, now.day);
-    var sleepTime = DateTime(today.year, today.month, today.day, sleepHour, sleepMinute);
-    if (timeZoneId != null) {
-      final loc = tz.getLocation(timeZoneId);
-      final nowTz = tz.TZDateTime.now(loc);
-      sleepTime = DateTime(nowTz.year, nowTz.month, nowTz.day, sleepHour, sleepMinute);
-    }
-    if (sleepTime.isAfter(now)) {
-      await scheduleNotification(
-        id: id++,
-        title: 'أذكار النوم',
-        body: body('sleep', 'وقت أذكار النوم'),
-        scheduledTime: sleepTime,
-        timeZoneId: timeZoneId,
-        channelId: ch,
-      );
-    }
-
-    // أذكار الاستيقاظ: بعد الفجر بالمدة المحددة
-    if (prayerTimesInOrder.isNotEmpty) {
-      final wakeTime = prayerTimesInOrder.first.add(Duration(minutes: wakeUpOffsetMinutes));
-      if (wakeTime.isAfter(now)) {
-        await scheduleNotification(
-          id: id++,
-          title: 'أذكار الاستيقاظ',
-          body: body('wake_up', 'وقت أذكار الاستيقاظ'),
-          scheduledTime: wakeTime,
-          timeZoneId: timeZoneId,
-          channelId: ch,
-        );
-      }
-    }
-
-    // تذكير مخصص: وقت محدد يومياً
-    if (customReminderEnabled) {
-      var customTime = DateTime(today.year, today.month, today.day, customReminderHour, customReminderMinute);
-      if (timeZoneId != null) {
-        final loc = tz.getLocation(timeZoneId);
-        final nowTz = tz.TZDateTime.now(loc);
-        customTime = DateTime(nowTz.year, nowTz.month, nowTz.day, customReminderHour, customReminderMinute);
-      }
-      if (!customTime.isAfter(now)) {
-        customTime = customTime.add(const Duration(days: 1));
-      }
-      await scheduleNotification(
-        id: id++,
-        title: 'تذكير الأذكار',
-        body: body('morning', 'وقت أذكار الصباح'),
-        scheduledTime: customTime,
-        timeZoneId: timeZoneId,
-        channelId: ch,
+        matchDateTimeComponents: n.daily ? DateTimeComponents.time : null,
+        payload: n.openSurah == null ? null : '$_kSurahPayload${n.openSurah}',
       );
     }
   }
@@ -887,7 +653,7 @@ class NotificationService {
         ? baseAdhkar
         : (soundEnabled ? baseAdhkar : '${baseAdhkar}_silent');
 
-    var forAthan = <({
+    final forAthan = <({
       String name,
       String nameAr,
       DateTime time,
@@ -900,69 +666,94 @@ class NotificationService {
       else
         ...todayPrayers,
     ];
-    if (!Platform.isAndroid && forAthan.length > _iosAdhanScheduleLimit) {
-      forAthan = forAthan.take(_iosAdhanScheduleLimit).toList();
+    if (!Platform.isAndroid) {
+      final now = DateTime.now();
+      final plan = planIosNotifications(
+        now: now,
+        adhan: [
+          if (adhanEnabled)
+            for (final p in forAthan)
+              IosNotification(
+                title: 'أذان ${p.nameAr}',
+                body: [
+                  p.nextPrayerLine == null
+                      ? 'وقت صلاة ${p.nameAr}'
+                      : 'الصلاة القادمة: ${p.nextPrayerLine}',
+                  if (p.hijriDateStr != null) p.hijriDateStr!,
+                  if (locationName != null && locationName.trim().isNotEmpty)
+                    'الموقع: ${locationName.trim()}',
+                ].join('\n'),
+                time: p.time,
+                channelId: p.name == 'Fajr' ? (fajrChannel ?? athanChannel) : athanChannel,
+              ),
+        ],
+        reminders: [
+          for (final e in buildReminderEntries(
+            prayers: [for (final p in forAthan) (name: p.name, nameAr: p.nameAr, time: p.time)],
+            preAdhanMinutes: preAdhanMinutes,
+            kahfEnabled: kahfReminderEnabled,
+            now: now,
+            suhoorFajrTimes: suhoorFajrTimes,
+            suhoorMinutes: suhoorMinutes,
+          ))
+            IosNotification(
+              title: e['title'] as String,
+              body: e['body'] as String,
+              time: DateTime.fromMillisecondsSinceEpoch(e['epochMs'] as int),
+              openSurah: e['openSurah'] as int?,
+            ),
+        ],
+        adhkar: [
+          if (adhkarEnabled)
+            ...buildIosAdhkar(
+              sunrise: sunriseToday,
+              prayers: [for (final p in todayPrayers) p.time],
+              channelId: adhkarCh,
+              bodies: adhkarBodies,
+              morningOffsetMinutes: morningOffsetMinutes,
+              afterPrayerOffsetMinutes: afterPrayerOffsetMinutes,
+              sleepHour: sleepHour,
+              sleepMinute: sleepMinute,
+              wakeUpOffsetMinutes: wakeUpOffsetMinutes,
+              custom: customReminderEnabled ? (customReminderHour, customReminderMinute) : null,
+            ),
+        ],
+      );
+      await ns._scheduleIos(plan, timeZoneId);
+      return;
     }
 
     if (adhanEnabled) {
-      if (Platform.isAndroid) {
-        await NotificationService.scheduleAdhanViaNative(
-          prayerTimes: forAthan,
-          timeZoneId: timeZoneId,
-          adhanChannelId: athanChannel,
-          locationName: locationName,
-          fajrAdhanChannelId: fajrChannel,
-          timeFormat24: timeFormat24,
-          volume: volume,
-        );
-      } else {
-        await ns.schedulePrayerNotifications(
-          prayerTimes: forAthan,
-          timeZoneId: timeZoneId,
-          locationName: locationName,
-          adhanChannelId: athanChannel,
-          fajrAdhanChannelId: fajrChannel,
-        );
-      }
+      await NotificationService.scheduleAdhanViaNative(
+        prayerTimes: forAthan,
+        timeZoneId: timeZoneId,
+        adhanChannelId: athanChannel,
+        locationName: locationName,
+        fajrAdhanChannelId: fajrChannel,
+        timeFormat24: timeFormat24,
+        volume: volume,
+      );
     } else {
       await clearAdhanViaNative();
     }
 
     if (adhkarEnabled) {
       final prayerTimesInOrder = todayPrayers.map((p) => p.time).toList();
-      if (Platform.isAndroid) {
-        await NotificationService.scheduleAdhkarViaNative(
-          sunrise: sunriseToday,
-          prayerTimesInOrder: prayerTimesInOrder,
-          timeZoneId: timeZoneId,
-          adhkarChannelId: adhkarCh,
-          adhkarBodies: adhkarBodies,
-          morningOffsetMinutes: morningOffsetMinutes,
-          afterPrayerOffsetMinutes: afterPrayerOffsetMinutes,
-          sleepHour: sleepHour,
-          sleepMinute: sleepMinute,
-          wakeUpOffsetMinutes: wakeUpOffsetMinutes,
-          customReminderEnabled: customReminderEnabled,
-          customReminderHour: customReminderHour,
-          customReminderMinute: customReminderMinute,
-        );
-      } else {
-        await ns.scheduleAdhkarNotifications(
-          sunrise: sunriseToday,
-          prayerTimesInOrder: prayerTimesInOrder,
-          timeZoneId: timeZoneId,
-          adhkarChannelId: adhkarCh,
-          adhkarBodies: adhkarBodies,
-          morningOffsetMinutes: morningOffsetMinutes,
-          afterPrayerOffsetMinutes: afterPrayerOffsetMinutes,
-          sleepHour: sleepHour,
-          sleepMinute: sleepMinute,
-          wakeUpOffsetMinutes: wakeUpOffsetMinutes,
-          customReminderEnabled: customReminderEnabled,
-          customReminderHour: customReminderHour,
-          customReminderMinute: customReminderMinute,
-        );
-      }
+      await NotificationService.scheduleAdhkarViaNative(
+        sunrise: sunriseToday,
+        prayerTimesInOrder: prayerTimesInOrder,
+        timeZoneId: timeZoneId,
+        adhkarChannelId: adhkarCh,
+        adhkarBodies: adhkarBodies,
+        morningOffsetMinutes: morningOffsetMinutes,
+        afterPrayerOffsetMinutes: afterPrayerOffsetMinutes,
+        sleepHour: sleepHour,
+        sleepMinute: sleepMinute,
+        wakeUpOffsetMinutes: wakeUpOffsetMinutes,
+        customReminderEnabled: customReminderEnabled,
+        customReminderHour: customReminderHour,
+        customReminderMinute: customReminderMinute,
+      );
     }
 
     if (!adhkarEnabled) await clearAdhkarViaNative();

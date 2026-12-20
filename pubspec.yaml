@@ -34,12 +34,8 @@ dependencies:
   # Notifications
   flutter_local_notifications: ^18.0.1
 
-  # Maps
-  google_maps_flutter: ^2.10.0
-
   # Sensors (Qibla compass)
   flutter_compass: ^0.8.1
-  sensors_plus: ^6.0.2
 
   # UI & UX
   flutter_svg: ^2.0.10+1

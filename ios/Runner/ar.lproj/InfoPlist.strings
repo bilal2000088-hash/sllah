@@ -1,0 +1,5 @@
+"CFBundleDisplayName" = "مُنادٍ";
+"CFBundleName" = "مُنادٍ";
+"NSLocationWhenInUseUsageDescription" = "يستخدم مُنادٍ موقعك لحساب مواقيت الصلاة بدقة وتحديد اتجاه القبلة.";
+"NSMicrophoneUsageDescription" = "يستخدم مُنادٍ الميكروفون للاستماع إلى تلاوتك ومطابقتها مع الآيات التي تحفظها.";
+"NSSpeechRecognitionUsageDescription" = "يحوّل مُنادٍ تلاوتك إلى نص ليُظهر الكلمات الصحيحة والفائتة.";

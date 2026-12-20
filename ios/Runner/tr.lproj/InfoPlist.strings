@@ -1,0 +1,5 @@
+"CFBundleDisplayName" = "Munadi";
+"CFBundleName" = "Munadi";
+"NSLocationWhenInUseUsageDescription" = "Munadi, namaz vakitlerini doğru hesaplamak ve kıble yönünü bulmak için konumunuzu kullanır.";
+"NSMicrophoneUsageDescription" = "Munadi, okuyuşunuzu dinlemek ve ezberlediğiniz ayetlerle karşılaştırmak için mikrofonu kullanır.";
+"NSSpeechRecognitionUsageDescription" = "Munadi, doğru ve atlanan kelimeleri göstermek için okuyuşunuzu metne dönüştürür.";

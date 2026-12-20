@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -379,7 +380,10 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
     final words = _pageExpectedWords(_currentPage);
     if (words.isEmpty) return;
 
-    final status = await Permission.microphone.request();
+    // على iOS يطلب محرك التعرف على الكلام إذن الميكروفون بنفسه عند البدء.
+    final status = Platform.isIOS
+        ? PermissionStatus.granted
+        : await Permission.microphone.request();
     if (!status.isGranted) {
       _showRecitationMessage(
         status.isPermanentlyDenied
