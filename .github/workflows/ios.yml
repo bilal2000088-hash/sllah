@@ -11,6 +11,9 @@ jobs:
   build:
     runs-on: macos-latest
     timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -21,10 +24,10 @@ jobs:
       - run: flutter pub get
       - run: flutter test test/ios_schedule_test.dart
       - name: Build for device (unsigned)
-        run: flutter build ios --release --no-codesign
+        run: flutter build ios --release --no-codesign 2>&1 | tee build.log
       - name: Build and launch in the simulator
         run: |
-          flutter build ios --simulator --debug
+          flutter build ios --simulator --debug 2>&1 | tee build.log
           udid=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for r,l in sorted(json.load(sys.stdin)['devices'].items(), reverse=True) if 'iOS' in r for d in l if d['name'].startswith('iPhone')))")
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
@@ -36,6 +39,12 @@ jobs:
           xcrun simctl io "$udid" screenshot simulator.png
           # يفشل إن كان التطبيق قد انهار بعد فتحه.
           xcrun simctl spawn "$udid" launchctl list | grep app.munadi
+      - name: Show the errors as an annotation
+        if: failure()
+        run: |
+          touch build.log
+          { grep -iE -A4 "error|fatal|\[!\]|undefined|failed" build.log || true; echo ----; tail -25 build.log; } | cut -c1-400 | head -c 12000 > errors.txt
+          echo "::error title=iOS build::$(sed 's/%/%25/g' errors.txt | awk '{printf "%s%%0A", $0}')"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
