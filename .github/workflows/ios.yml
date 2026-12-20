@@ -25,6 +25,20 @@ jobs:
       - run: flutter test test/ios_schedule_test.dart
       - name: Build for device (unsigned)
         run: flutter build ios --release --no-codesign 2>&1 | tee build.log
+      # ملف غير موقّع: برنامج مثل Sideloadly يوقّعه بحساب Apple لصاحب الهاتف عند التثبيت.
+      - name: Package the IPA
+        run: |
+          mkdir -p ipa/Payload
+          ditto build/ios/iphoneos/Runner.app ipa/Payload/Runner.app
+          (cd ipa && zip -qry Munadi.ipa Payload)
+          ls -l ipa/Munadi.ipa
+          unzip -l ipa/Munadi.ipa | grep -E "Payload/Runner.app/(Runner|Info.plist|adhan_makkah.caf|raw/adhan_makkah.mp3)$" | tee contents.txt
+          [ "$(wc -l < contents.txt)" -eq 4 ]
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Munadi-ipa
+          path: ipa/Munadi.ipa
+          if-no-files-found: error
       - name: Build and launch in the simulator
         run: |
           flutter build ios --simulator --debug 2>&1 | tee build.log
@@ -38,7 +52,10 @@ jobs:
           sleep 45
           xcrun simctl io "$udid" screenshot simulator.png
           # يفشل إن كان التطبيق قد انهار بعد فتحه.
-          xcrun simctl spawn "$udid" launchctl list | grep app.munadi
+          if ! xcrun simctl spawn "$udid" launchctl list | grep app.munadi; then
+            { echo "error: the app quit after launch"; cat ~/Library/Logs/DiagnosticReports/Runner*.ips | head -c 6000; } >> build.log
+            exit 1
+          fi
       - name: Show the errors as an annotation
         if: failure()
         run: |
@@ -48,7 +65,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ios
-          path: |
-            simulator.png
-            build/ios/iphoneos/Runner.app
+          name: simulator-screenshot
+          path: simulator.png
