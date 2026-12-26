@@ -67,8 +67,12 @@ jobs:
           xcrun simctl io "$UDID" recordVideo --codec h264 --force tour.mp4 &
           rec=$!
           set +e
-          perl -e 'alarm 900; exec @ARGV' flutter drive -d "$UDID" --driver=test_driver/integration_test.dart --target=integration_test/tour_test.dart 2>&1 | tee build.log
-          code=${PIPESTATUS[0]}
+          # بناء المحاكي يتعثر أحياناً بلا سبب في الكود، فيُعاد مرة واحدة.
+          for attempt in 1 2; do
+            perl -e 'alarm 900; exec @ARGV' flutter drive -d "$UDID" --driver=test_driver/integration_test.dart --target=integration_test/tour_test.dart 2>&1 | tee build.log
+            code=${PIPESTATUS[0]}
+            grep -q "Could not build the application" build.log || break
+          done
           kill -INT $rec; wait $rec || true
           exit $code
       # الصور مقسّمة على ملاحظات بناء (حد كل ملاحظة 4 آلاف حرف)، فتُقرأ دون تسجيل دخول.
