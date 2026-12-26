@@ -39,7 +39,7 @@ void main() {
         await tester.tap(first);
         await wait(tester, 6);
         await binding.takeScreenshot('4-surah');
-        await tester.pageBack();
+        await tester.binding.handlePopRoute();
         await wait(tester, 2);
       }
     }
