@@ -56,7 +56,7 @@ jobs:
           xcrun simctl launch "$udid" app.munadi
           sleep 45
           xcrun simctl io "$udid" screenshot simulator.png
-          sips -Z 760 -s format jpeg -s formatOptions 40 simulator.png --out small-launch.jpg >/dev/null
+          sips -Z 520 -s format jpeg -s formatOptions 40 simulator.png --out small-launch.jpg >/dev/null
           echo "::notice title=shot-0-launch::$(base64 -i small-launch.jpg | tr -d '\n')"
           # يفشل إن كان التطبيق قد انهار بعد فتحه.
           if ! xcrun simctl spawn "$udid" launchctl list | grep app.munadi; then
@@ -75,8 +75,13 @@ jobs:
           # صور صغيرة تظهر في ملاحظات البناء، فتُقرأ دون تسجيل دخول.
           for f in shots/*.png; do
             n=$(basename "$f" .png)
-            sips -Z 760 -s format jpeg -s formatOptions 40 "$f" --out "small-$n.jpg" >/dev/null
-            echo "::notice title=shot-$n::$(base64 -i "small-$n.jpg" | tr -d '\n')"
+            # حد الملاحظة حوالي 64 ألف حرف، فتصغر الصورة حتى تدخل فيه.
+            for z in 760 640 520 420; do
+              sips -Z $z -s format jpeg -s formatOptions 40 "$f" --out "small-$n.jpg" >/dev/null
+              b=$(base64 -i "small-$n.jpg" | tr -d '\n')
+              [ ${#b} -lt 60000 ] && break
+            done
+            echo "::notice title=shot-$n::$b"
           done
           exit $code
       - name: Show the errors as an annotation
