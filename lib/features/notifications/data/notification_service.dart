@@ -59,6 +59,13 @@ class NotificationService {
   static String _defaultAdhanChannelId() =>
       Muezzins.all.first.adhanChannelId;
 
+  /// يطلب إذن الإشعارات على iOS بعد ظهور واجهة التطبيق.
+  Future<void> requestIosPermission() async {
+    await _plugin
+        .resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>()
+        ?.requestPermissions(alert: true, sound: true);
+  }
+
   Future<void> initialize() async {
     if (_initialized) return;
     tz_data.initializeTimeZones();
@@ -66,9 +73,11 @@ class NotificationService {
     await DeviceTimeZone.resolve();
 
     const android = AndroidInitializationSettings('@mipmap/ic_launcher');
+    // الطلب هنا ينتظر جواب المستخدم قبل ظهور التطبيق؛ يُطلب بعد فتحه في requestIosPermission.
     const ios = DarwinInitializationSettings(
-      requestAlertPermission: true,
-      requestSoundPermission: true,
+      requestAlertPermission: false,
+      requestSoundPermission: false,
+      requestBadgePermission: false,
     );
     const initSettings = InitializationSettings(android: android, iOS: ios);
 
