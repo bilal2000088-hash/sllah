@@ -43,6 +43,11 @@ jobs:
         run: |
           flutter build ios --simulator --debug 2>&1 | tee build.log
           udid=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for r,l in sorted(json.load(sys.stdin)['devices'].items(), reverse=True) if 'iOS' in r for d in l if d['name'].startswith('iPhone')))")
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+          prefs=~/Library/Developer/CoreSimulator/Devices/$udid/data/Library/Preferences/.GlobalPreferences.plist
+          mkdir -p "$(dirname "$prefs")"; [ -f "$prefs" ] || plutil -create xml1 "$prefs"
+          plutil -replace AppleLanguages -json '["ar"]' "$prefs"
+          plutil -replace AppleLocale -string ar_SA "$prefs"
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
           xcrun simctl install "$udid" build/ios/iphonesimulator/Runner.app
@@ -56,6 +61,18 @@ jobs:
             { echo "error: the app quit after launch"; cat ~/Library/Logs/DiagnosticReports/Runner*.ips | head -c 6000; } >> build.log
             exit 1
           fi
+      - name: Tour of the app in the simulator
+        run: |
+          xcrun simctl io "$UDID" recordVideo --codec h264 --force tour.mp4 &
+          rec=$!
+          flutter drive -d "$UDID" --driver=test_driver/integration_test.dart --target=integration_test/tour_test.dart 2>&1 | tee build.log
+          kill -INT $rec; wait $rec || true
+          # صور صغيرة تظهر في ملاحظات البناء، فتُقرأ دون تسجيل دخول.
+          for f in shots/*.png; do
+            n=$(basename "$f" .png)
+            sips -Z 330 -s format jpeg -s formatOptions 45 "$f" --out "small-$n.jpg" >/dev/null
+            echo "::notice title=shot-$n::$(base64 -i "small-$n.jpg" | tr -d '\n')"
+          done
       - name: Show the errors as an annotation
         if: failure()
         run: |
@@ -65,5 +82,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: simulator-screenshot
-          path: simulator.png
+          name: simulator-tour
+          path: |
+            simulator.png
+            shots/
+            tour.mp4
